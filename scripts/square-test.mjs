@@ -49,7 +49,7 @@ const orderId = c1.body.payUrl.split('/').pop();
 let seen = (await get(SQ + '/test/seen')).body;
 const o1 = seen.orders.find((o) => o.id === orderId);
 ok(o1.total === 499, 'Square order is $4.99 for 2 generations (price set by the server)', o1.total);
-ok(o1.email === 'buyer@example.com' && o1.tipping === false, 'email prefilled, tipping off');
+ok(o1.email === undefined && o1.tipping === false, 'email Square rejects → checkout still opens without it, tipping off');
 ok(/^http:\/\/localhost:3000\/pay\.html\?p=[a-f0-9]{12}&k=[a-f0-9]{32}$/.test(o1.redirect), 'return address is our own site', o1.redirect);
 ok(seen.auth.every((a) => a === 'Bearer fake-local-test-token') && seen.versions.every((v) => v === '2026-11-18'), 'auth + Square-Version headers', seen.versions);
 const pay1 = qs(o1.redirect);

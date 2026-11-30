@@ -28,6 +28,7 @@ http.createServer(async (req, res) => {
   let m;
   if (req.method === 'POST' && u.pathname === '/v2/online-checkout/payment-links') {
     if (idem[body.idempotency_key]) return send(res, 200, idem[body.idempotency_key]);
+    if (/@example\.com$/i.test(body.pre_populated_data?.buyer_email || '')) return send(res, 400, { errors: [{ code: 'INVALID_EMAIL_ADDRESS', detail: 'Invalid email address.' }] });
     const oid = id('ORD');
     const li = body.order.line_items[0];
     orders[oid] = { id: oid, location_id: body.order.location_id, reference_id: body.order.reference_id, line_items: body.order.line_items,
