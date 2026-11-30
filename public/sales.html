@@ -140,6 +140,7 @@ async function load() {
     ['3D prints', money(s.printCents), s.checkoutPrints.paid + ' sold · ' + pct(s.checkoutPrints.rate) + ' of checkouts paid'],
     ['Customers', s.customers, s.repeatCustomers + ' bought more than once'],
     ['Generations', s.generations.bought + ' sold', s.generations.used + ' used'],
+    ['Sales tax collected', money(s.salesTaxCents), 'owed to California (not revenue)'],
   ];
   app.innerHTML =
     (d.range.includeTest ? '<div class="card setup warn">Test payments are included — these numbers include fake money.</div>' : '') +
@@ -159,7 +160,7 @@ async function load() {
       '<td>' + esc(x.product) + (x.test ? ' <span class="small">(test)</span>' : '') + '</td>' +
       '<td><b>' + esc(x.item) + '</b></td>' +
       '<td>' + esc(x.option || '—') + '</td>' +
-      '<td class="r">' + money(x.cents) + (x.refundedCents ? '<br><span class="small">−' + money(x.refundedCents) + '</span>' : '') + '</td>' +
+      '<td class="r">' + money(x.cents) + (x.taxCents ? '<br><span class="small">+' + money(x.taxCents) + ' tax</span>' : '') + (x.refundedCents ? '<br><span class="small">−' + money(x.refundedCents) + '</span>' : '') + '</td>' +
       '<td>' + statusPill(x.status) + (x.problem ? '<br><span class="small">' + esc(x.problem) + '</span>' : '') + '</td>' +
       '<td class="small">' + esc(x.shipTo || '') + '</td>' +
       '<td class="small">' + (/^https:\/\//.test(x.receiptUrl || '') ? '<a href="' + esc(x.receiptUrl) + '" target="_blank" rel="noopener noreferrer">receipt</a><br>' : '') +
@@ -171,7 +172,7 @@ async function load() {
 // Spreadsheet export of every order in the current view.
 document.getElementById('csv').onclick = () => {
   if (!last) return;
-  const cols = ['date', 'status', 'product', 'item', 'option', 'cents', 'refundedCents', 'netCents', 'email', 'shipTo', 'state', 'provider', 'squarePaymentId', 'id', 'jobId', 'problem'];
+  const cols = ['date', 'status', 'product', 'item', 'option', 'cents', 'refundedCents', 'netCents', 'taxCents', 'email', 'shipTo', 'state', 'provider', 'squarePaymentId', 'id', 'jobId', 'problem'];
   const cell = (v) => {
     let s = v == null ? '' : String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection

@@ -106,11 +106,15 @@ const ship = { name: 'Test Person', line1: '1 Main St', city: 'San Diego', state
 const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'cm15', shipping: ship });
 const orderP = pc.body.payUrl.split('/').pop();
 seen = (await get(SQ + '/test/seen')).body;
-ok(seen.orders.find((o) => o.id === orderP).total === 12000, 'print order is $120 for 15 cm');
+const taxPct = (await get(APP + '/api/pricing')).body.salesTax?.CA || 0;
+const taxP = Math.round(12000 * taxPct / 100);
+ok(seen.orders.find((o) => o.id === orderP).total === 12000 + taxP, `print order is $120 for 15 cm${taxPct ? ` + ${taxPct}% CA tax` : ''}`, seen.orders.find((o) => o.id === orderP).total);
 const pp = (await post(`${SQ}/test/pay/${orderP}`)).body;
 job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
 ok(job.status === 'done' && job.printOrder.status === 'paid' && job.printOrder.size === '15 cm' && job.printOrder.shipping.state === 'CA', 'print order placed: 15 cm, ships to CA', job.printOrder);
 
+const sBefore = (await get(APP + '/api/admin/sales', ADMIN)).body;
+ok(sBefore.summary.salesTaxCents === taxP && sBefore.rows.find((r) => r.kind === 'print').cents === 12000, 'sales tax recorded separately from revenue', { tax: sBefore.summary.salesTaxCents });
 // 11. Refund in Square → recorded, print order marked refunded
 const rf = (await post(`${SQ}/test/refund/${pp.paymentId}`)).body;
 ok(rf.hook.status === 200, 'refund webhook accepted');
@@ -122,6 +126,7 @@ const s = (await get(APP + '/api/admin/sales', ADMIN)).body;
 ok(s.summary.paidOrders === 3, '3 paid orders (2 packs + 1 print)', s.summary.paidOrders);
 ok(s.summary.grossCents === 499 + 299 + 12000 && s.summary.refundedCents === 12000 && s.summary.netCents === 798, 'revenue: $127.98 gross, $120 refunded, $7.98 net', s.summary);
 ok(s.byPack['2 generations'].count === 1 && s.byPack['1 generation'].count === 1 && s.bySize['15 cm'].count === 1, 'by pack and by size');
+ok(s.summary.salesTaxCents === 0, 'refunded print: no sales tax left owing', s.summary.salesTaxCents);
 ok(s.summary.problems === 1 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')), 'tampered payment flagged as a problem');
 ok(s.summary.checkoutPacks.started === 4 && s.summary.checkoutPacks.paid === 2, 'conversion: 4 pack checkouts, 2 paid', s.summary.checkoutPacks);
 const row = s.rows.find((r) => r.kind === 'print');

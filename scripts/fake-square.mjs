@@ -32,7 +32,7 @@ http.createServer(async (req, res) => {
     const oid = id('ORD');
     const li = body.order.line_items[0];
     orders[oid] = { id: oid, location_id: body.order.location_id, reference_id: body.order.reference_id, line_items: body.order.line_items,
-      total: Number(li.base_price_money.amount), currency: li.base_price_money.currency, tenders: [], state: 'OPEN', redirect: body.checkout_options.redirect_url, request: body };
+      total: Number(li.base_price_money.amount) + Math.round(Number(li.base_price_money.amount) * Number(body.order.taxes?.[0]?.percentage || 0) / 100), currency: li.base_price_money.currency, tenders: [], state: 'OPEN', redirect: body.checkout_options.redirect_url, request: body };
     const out = { payment_link: { id: id('PL'), url: `http://localhost:4100/checkout/${oid}`, order_id: oid } };
     idem[body.idempotency_key] = out;
     return send(res, 200, out);
