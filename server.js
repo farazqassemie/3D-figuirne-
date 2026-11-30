@@ -416,7 +416,7 @@ app.get('/api/legal', (req, res) => {
   res.json({
     // Defaults are the owner's business details; a Railway variable overrides them.
     businessName: env('LEGAL_BUSINESS_NAME') || 'Print3d Productions LLC',
-    contactEmail: env('LEGAL_CONTACT_EMAIL') || 'info@print3dproductions.com',
+    contactEmail: env('LEGAL_CONTACT_EMAIL') || 'team@3dhqsd.com',
     mailingAddress: env('LEGAL_MAILING_ADDRESS') || '4335 Nobel Drive, #97, San Diego, CA 92122',
     governingState: env('LEGAL_GOVERNING_STATE') || 'California',
     retention: retentionDays(),
