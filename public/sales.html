@@ -89,6 +89,21 @@ async function setup() {
     el.innerHTML = '<b>Payments: ' + (s.provider === 'test' ? 'test mode' : esc(s.provider)) + '</b> — Square is not connected yet' +
       (s.provider === 'test' && !s.testPaymentsAllowed ? '; checkout is switched off on this server.' : '.');
   }
+  // Free check of the email setup: sends one sample email (no purchase, no generation).
+  el.insertAdjacentHTML('beforeend',
+    '<div class="bar" style="margin:10px 0 0"><span>Send a test email to</span>' +
+    '<input type="email" id="teTo" placeholder="you@example.com" style="padding:6px 8px;border:1.5px solid #c8d2cf;border-radius:8px;font-size:14px;min-width:220px">' +
+    '<button id="teBtn">Send test email</button><span id="teMsg" class="small"></span></div>');
+  document.getElementById('teBtn').onclick = async () => {
+    const msg = document.getElementById('teMsg');
+    const to = document.getElementById('teTo').value.trim();
+    msg.textContent = 'Sending…';
+    try {
+      const r = await fetch('/api/admin/test-email', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': TOKEN }, body: JSON.stringify({ to }) });
+      const d = await r.json().catch(() => ({}));
+      msg.textContent = r.ok ? 'Sent ✓ — check that inbox (and Spam).' : 'Not sent: ' + (d.error || r.status);
+    } catch { msg.textContent = 'Network problem, try again.'; }
+  };
   return true;
 }
 

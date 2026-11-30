@@ -9,14 +9,14 @@ import { startFlow3, runPreview } from './lib/pipeline.js';
 import { previewProviderName, availablePreviewEngines, hi3dBalance, isLocked } from './lib/providers/preview.js';
 import { retentionDays, deleteJobData, startRetentionSweeper } from './lib/retention.js';
 import {
-  pricing, paymentProvider, getPass, ownsPass, remaining, useCredit, publicPass,
+  validEmail, pricing, paymentProvider, getPass, ownsPass, remaining, useCredit, publicPass,
   startPackCheckout, startPrintCheckout, getPayment, publicPayment, fulfillPayment, afterPaymentUrl,
   checkoutUrl, confirmWithSquare, handleSquareEvent, testPaymentsAllowed,
 } from './lib/commerce.js';
 import { verifyWebhookSignature, squareConfigured, squareEnvironment, webhookUrl } from './lib/square.js';
 import { securityHeaders, rateLimit } from './lib/security.js';
 import { salesReport } from './lib/sales.js';
-import { emailConfigured } from './lib/email.js';
+import { emailConfigured, sendEmailDetailed, layout } from './lib/email.js';
 
 // Version of the consent wording on the upload page (flow3.html). Bump it
 // whenever that wording, the Terms, or the Privacy Policy change materially, so
@@ -386,6 +386,26 @@ app.get('/api/admin/sales', requireAdmin, (req, res) => {
 });
 
 // Payment setup status for the admin page (never shows any secret).
+// Owner-only: send one sample email to check the email setup. Free: no
+// purchase, no generation. Limited to a few per 10 minutes.
+const limitTestEmail = rateLimit('test-email', 5, 10 * 60 * 1000);
+app.post('/api/admin/test-email', requireAdmin, limitTestEmail, async (req, res) => {
+  const to = String(req.body?.to || '').trim();
+  if (!validEmail(to)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+  const r = await sendEmailDetailed({
+    to,
+    subject: 'Test email from your figurine website',
+    html: layout({
+      title: 'Your website can send emails ✓',
+      intro: 'This is a test from the owner’s sales page. Customers will receive their private link, a “model ready” notice and order confirmations like this one.',
+      rows: [['Sent at', new Date().toUTCString()]],
+    }),
+    text: 'Your website can send emails. This is a test from the owner’s sales page.',
+  });
+  if (!r.ok) return res.status(502).json({ error: r.error });
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/payments-status', requireAdmin, (req, res) => {
   res.json({
     provider: paymentProvider(),
