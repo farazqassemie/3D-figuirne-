@@ -20,7 +20,8 @@
 | Admin dashboard | `https://<host>/admin.html?token=<ADMIN_TOKEN>` |
 | Code | GitHub `farazqassemie/3D-figuirne-` (branch `main`). Local copy on the owner's Mac: `~/Desktop/right side desktop/3dmodel` |
 | Railway project name | "invigorating-possibility" |
-| Payments | **Test mode only.** No real payment provider is connected yet. The owner will choose one (Stripe, Square, PayPal …) later. |
+| Payments | **Square** (hosted checkout + signed webhooks), built 2026-11-21, tested against a fake Square locally. Goes live once the owner adds the Square keys on Railway (sandbox first, then production). Until then the live server refuses checkout instead of giving free test payments. |
+| Sales data | `/sales.html?token=<ADMIN_TOKEN>`: who bought what, which size/pack, price, status, totals, conversion, CSV export |
 | Status | Client testing phase. A custom domain is to be added only after the client approves. |
 
 ---
@@ -82,7 +83,8 @@ There are **no accounts or passwords**. A customer's "pass" (their paid generati
 | 2026-11-16 | `5866a97` | Price box opens on "Create my 3D preview" (after photos), not on the home page; photos saved as an unpaid draft and generation starts automatically after payment. |
 | 2026-11-17 | `839a2c5` | New Model 1 photo guide image (Front, Left side 90°, Right side 90°, Back, a top-down camera-position diagram "same distance ≈ 2.5–3 m, use 2× zoom", and tips: same pose, camera at chest height, soft even light, plain background). |
 | 2026-11-21 | `8327d35` | `PROJECT.md` added. |
-| 2026-11-21 | (next) | Business details built in (Print3d Productions LLC, San Diego, California); Terms updated with print-product, care, delivery, warranty, force-majeure and San Diego court clauses adapted from the 3DHQ terms; consent version 2026-11-21. |
+| 2026-11-21 | `b33ea81` | Business details built in (Print3d Productions LLC, San Diego, California); Terms updated with print-product, care, delivery, warranty, force-majeure and San Diego court clauses adapted from the 3DHQ terms; consent version 2026-11-21. |
+| 2026-11-21 | (not on GitHub yet: owner said wait) | **Square payment gateway**, security hardening (CSP and other headers, rate limits, constant-time token checks), **sales dashboard**, payment wording in Terms/Privacy/checkout, consent version 2026-11-21.2, refunded-order handling. |
 
 ### Decisions the owner made (keep these)
 - Engines are shown to customers only as **"Model 1" / "Model 2"**. Vendor names (Rodin, fal, Hi3D) are never shown to customers.
@@ -142,6 +144,9 @@ server.js (Express) ── lib/store.js ........ data/jobs/<id>.json
 │   ├── pipeline.js           Photo normalization, running the engine, saving the result
 │   ├── commerce.js           Prices, passes (credits), payments, checkout, fulfilment
 │   ├── retention.js          Automatic deletion + customer deletion
+│   ├── square.js             Square API: payment links, payment/order/refund lookups, webhook signature check
+│   ├── security.js           Security headers (CSP etc.) + per-IP rate limits
+│   ├── sales.js              Sales report for the sales dashboard
 │   ├── frames.js             UNUSED (old video-frame extraction)
 │   └── providers/
 │       ├── preview.js        The AI engines (Rodin, Hi3D, mock), locks, engine list
@@ -153,6 +158,7 @@ server.js (Express) ── lib/store.js ........ data/jobs/<id>.json
 │   ├── pay.html              Test payment page
 │   ├── pass.html             "My generations" private page
 │   ├── admin.html            Owner dashboard (jobs, photos, customers, print orders, timings)
+│   ├── sales.html            Owner sales dashboard (orders, sizes, prices, totals, CSV)
 │   ├── terms.html            Terms of Service
 │   ├── privacy.html          Privacy Policy + Biometric Data Notice + retention schedule
 │   ├── checkout.js           Shared price box + pass memory helpers
@@ -258,6 +264,10 @@ Auth styles: **job token** `?t=` or header `x-job-token`; **pass token** `?pt=`;
 | `POST /api/payments/:id/test-complete?k=` | payment key, **test mode only** | Marks paid via `fulfillPayment` (404 when `PAYMENTS_PROVIDER` ≠ `test`). |
 | `GET /api/passes/:id?pt=` | pass token | Credits, used, remaining, list of jobs (with their tokens, so the owner of the link can open them). |
 | `GET /api/jobs` | admin | All jobs (tokens removed) + `customerEmail`. |
+| `POST /api/webhooks/square` | Square (signed) | Raw body; HMAC signature checked (`x-square-hmacsha256-signature`, base64 HMAC-SHA256 of webhook URL + body, constant-time). Handles `payment.created/updated` (re-fetches the payment from Square, fulfils only if COMPLETED, same order, same location, exact amount/currency) and `refund.created/updated` (re-fetches the refund, records it; a fully refunded print order becomes `refunded`). Non-2xx on temporary errors so Square retries. |
+| `POST /api/payments/:id/confirm?k=` | payment key | Customer is back from Square: server asks Square for the order's tenders and payments and fulfils if paid. |
+| `GET /api/admin/sales?from=&to=&test=1` | admin | Sales report (rows + totals); test payments excluded unless `test=1`. |
+| `GET /api/admin/payments-status` | admin | Which provider, Square environment, webhook address, whether the key is set (never secrets). |
 | `GET /api/hi3d/balance` | admin | Hi3D account balance (best effort). |
 | `GET /api/config` | anyone | `{ preview: default provider }` (also the health check). |
 | `GET /api/engines` | anyone | Engines + subjects + `locked` flags (drives the home page). |
@@ -316,12 +326,27 @@ PACKS = [
 PRINT_SIZES = [ { id: 'cm5', label: '5 cm', cents: 5000 }, { id: 'cm10', label: '10 cm', cents: 8000 }, { id: 'cm15', label: '15 cm', cents: 12000 } ];
 ```
 
-- `paymentProvider()` = `PAYMENTS_PROVIDER` env, default `test`.
+- `paymentProvider()` = `PAYMENTS_PROVIDER` env; if unset, `square` when Square is configured, else `test`.
+- `testPaymentsAllowed()`: the free test button works only when `NODE_ENV` ≠ production, or `ALLOW_TEST_PAYMENTS=1`. On the live server without Square, checkout answers 503 "Payments are being set up" (it used to give free paid generations to anyone).
+- `checkoutUrl(payment, { buyerEmail })`: test → `pay.html?p&k`; square → creates a Square payment link (`lib/square.js`) for the server-side price, with `reference_id` = our payment id, tipping/coupons/loyalty off, buyer email prefilled, `redirect_url` = `PUBLIC_BASE_URL/pay.html?p=…&k=…`; stores `payment.square = { environment, linkId, orderId, url }`. Fails closed (503/502), never falls back to test mode.
+- `confirmWithSquare(p)` / `handleSquareEvent(event)` → `acceptSquarePayment`: Square payment must be COMPLETED, match our Square order id, our location, and the exact amount and currency; mismatches are saved as `payment.problem` and shown in red on the sales page. Stores `square.paymentId`, `receiptUrl`, `receiptNumber`.
+- Refunds are made by the owner **in the Square Dashboard**; the webhook records them (`refunds[]`, `refundedCents`, `refundStatus`). A fully refunded print order is marked `refunded` (don't produce it). Credits from refunded packs are **not** removed automatically.
+- Payment records also snapshot `email`, and for prints `sizeLabel`, `shipping`, `engine`, `subject` (for the sales page and so a paid older checkout keeps its own size/address). A second paid print payment for an already-ordered model is flagged "Duplicate print payment … refund this one".
 - `startPackCheckout` creates a pass (needs a valid email) or tops up an existing one (needs pass + token), validates the draft job (must be status `draft` with matching token, else "Your photos expired"), and creates a pending payment.
 - `startPrintCheckout` requires the job to be `preview_ready`/`done` with a model and not already paid; stores `printOrder` with status `awaiting_payment`.
 - `fulfillPayment(id, providerRef)` (**idempotent**): marks paid; for a pack adds credits, sets `paid`, then if there is a draft: uses 1 credit, sets the job to `uploaded` and starts generation; for a print sets the job `done`, `approvedAt`, `printOrder.status = 'paid'`.
 - `afterPaymentUrl`: pack with a started draft → its review page; pack with an engine chosen → upload page; otherwise → pass page; print → review page.
-- **Card details are never entered on this site.** When a real provider is chosen: create the provider's hosted checkout in place of `payUrl()` in `server.js`, add a webhook route that verifies the provider's signature and calls `fulfillPayment(paymentId, providerRef)`, set `PAYMENTS_PROVIDER` to the provider name (this automatically disables the test-complete endpoint), and update the Privacy Policy's payment-provider mention if needed.
+- **Card details are never entered on this site** (Square-hosted checkout → lightest PCI scope).
+
+### Turning Square on (owner steps)
+1. Square Developer Console (developer.squareup.com/apps) → create an app → **Sandbox** credentials: access token + a sandbox location id.
+2. Railway → Variables: `SQUARE_ENVIRONMENT=sandbox`, `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `PUBLIC_BASE_URL=https://3d-figuirne-production.up.railway.app`, `PAYMENTS_PROVIDER=square`.
+3. Square app → Webhooks → add subscription: URL `PUBLIC_BASE_URL/api/webhooks/square` (shown on the sales page), events `payment.created`, `payment.updated`, `refund.created`, `refund.updated` → copy its **signature key** into `SQUARE_WEBHOOK_SIGNATURE_KEY`.
+4. Test with Square's sandbox test cards (no real money), check `/sales.html`.
+5. For real money: production access token + production location id, `SQUARE_ENVIRONMENT=production`, a production webhook subscription and its signature key.
+
+### Sales dashboard (`public/sales.html`, `lib/sales.js`)
+Admin token required. Date range (7 days / 30 days / this month / all / custom), tiles (net revenue after refunds, paid orders + average, pack revenue + checkout→paid rate, print revenue + rate, customers + repeat buyers, generations sold vs used), tables (packs, print sizes with price/sold/revenue/share, by model option, prints by US state, revenue by day), all-orders table (date, customer email, product, size/pack, option, price, refund, status, ship-to, Square receipt, model link; problems in red), CSV export (formula-injection safe). Test-mode payments are hidden unless "include test payments" is ticked. Linked from the top of `admin.html`.
 
 Front end: `public/checkout.js` defines `openPackBox({ engine, subject, pass, pt, prepare })` (the modal), `savedPass()`, `rememberPass()`, `passLink()`. On the upload page `prepare` uploads the photos once as a draft (`draft=1`) and returns `{ draftJob, draftToken }`.
 
@@ -333,9 +358,10 @@ Built 2026-11-16. **This is not legal advice; a lawyer must review before a real
 
 - **Business**: Print3d Productions LLC, 4335 Nobel Drive, #97, San Diego, CA 92122, info@print3dproductions.com, governing law California, courts in San Diego. The owner's related in-store scanning brand 3DHQ has its own paper terms ("3DHQ Terms & Conditions", revised July 3, 2026); its product, care, delivery, warranty, force-majeure and court clauses were adapted into the web Terms on 2026-11-21. Its clauses giving the company ownership of scans/likeness for advertising and a 7-day opt-out were deliberately **not** copied: they conflict with the biometric consent and deletion promises (BIPA etc.) of this online service.
 - **Terms of Service** (`public/terms.html`, effective 2026-11-21): 18+; uploader confirms photos are of them or they have permission (parent/guardian for minors) incl. biometric consent; licence to process photos only to provide the service; banned content (no consent, celebrities, nudity, minors' sexual content, IP infringement, deepfakes); AI results vary; personal non-commercial use of the model; **Section 6**: generation packs (each generation incl. regenerate uses one, failed runs retry free, download included, generations don't expire, unused packs refundable within 14 days, used ones not refundable) and print orders (payment in full first; custom products not refundable once production starts; small differences; logos may be removed; resin material, fragile, fading/UV care; not a toy, choking warning; stands; delivery estimated 3–5 weeks, US only; damaged/defective within 7 days of delivery → reprint/repair or refund/credit at our choice); privacy and deletion; DMCA-style copyright notice; disclaimers; liability cap (greater of amount paid or $100); indemnity; governing law California, CISG excluded, informal resolution first, courts in San Diego, small claims allowed; changes; force majeure, waiver only in writing, severability, survival; contact.
+- **Payments wording (2026-11-21)**: Terms §6 "Payment" (USD, paid in full first, processed by Square on its secure page, charged only when Square confirms, tax shown at checkout if any, refunds to the original method). Privacy names **Square (Block, Inc.)** as payment processor with a link to its privacy notice. The price box and print form say payment happens on Square's page, the used-generation refund rule, and that prints are custom and can't be cancelled once production starts.
 - **Privacy Policy** (`public/privacy.html`): what's collected (photos, biometric info, model, email, shipping, purchase info, consent records, technical logs, messages); uses (no facial recognition, ads or AI training); sharing (3D providers possibly in China incl. Hong Kong, payment provider, US hosting, model-viewer CDN (unpkg), print/shipping partners, legal); no sale/sharing; **Section 4 Biometric Data Notice and Retention Schedule** (BIPA, Texas CUBI, Washington): consent first, no sale/profit, security, deletion schedule (photos after `PHOTO_RETENTION_DAYS`, models after `MODEL_RETENTION_DAYS`, immediately on request, never later than 3 years); other retention (consent/order records up to 7 years); no tracking cookies, honours GPC; state privacy rights list and how to request (delete button or email; 45-day response; appeals); children; security; international processing; changes; contact.
 - Business name, email, address and state are **not hard-coded**: they come from env vars via `/api/legal` and are filled into `[data-legal]` spans by `public/legal.js`. Missing ones show a **yellow placeholder** like "BUSINESS NAME (set LEGAL_BUSINESS_NAME)". `legal.js` also adds the footer links (Terms · Privacy · Biometric Data Notice · Your Privacy Choices) to every page.
-- **Consent**: 4 checkboxes on the upload page, required by the server; the job stores what was agreed, the version (`CONSENT_VERSION = '2026-11-21'`, set in **both** `server.js` and `flow3.html`; bump both when wording, Terms or Privacy change materially), time and browser.
+- **Consent**: 4 checkboxes on the upload page, required by the server; the job stores what was agreed, the version (`CONSENT_VERSION = '2026-11-21.2'`, set in **both** `server.js` and `flow3.html`; bump both when wording, Terms or Privacy change materially), time and browser.
 - **Retention** (`lib/retention.js`, runs at boot and hourly): unpaid drafts deleted after 1 day; photos deleted `PHOTO_RETENTION_DAYS` (30) after `approvedAt` or `createdAt` (the model is kept); everything deleted after `MODEL_RETENTION_DAYS` (365). Running jobs are never touched. Deletion leaves a bare job record (status `deleted`, reason, date) for accounting.
 - **Customer delete**: "Delete my photos and model" on the result page.
 
@@ -348,7 +374,13 @@ Built 2026-11-16. **This is not legal advice; a lawyer must review before a real
 - Tokens are never returned in job bodies or the admin list.
 - Front-end output is escaped (`esc()`).
 - Rejected uploads delete their photos immediately.
-- Not done yet: rate limiting, CAPTCHA, email verification.
+- Security headers on every response (`lib/security.js`): Content-Security-Policy (own site + unpkg/gstatic for the 3D viewer, no framing, no foreign form posts, no plugins), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer` (private links carry tokens), Permissions-Policy, COOP, HSTS on HTTPS, `Cache-Control: no-store` on `/api` and `/files`. `x-powered-by` off; `trust proxy` = 1 (Railway).
+- Per-IP rate limits: uploads 20 / 10 min, checkouts 30 / 10 min, actions (confirm, regenerate, delete, test pay) 120 / 10 min, all API reads 1200 / 10 min → HTTP 429.
+- Admin, job, pass and payment tokens compared in constant time.
+- JSON bodies capped at 64 KB; webhook body 256 KB.
+- Payments: prices only server-side; Square webhook signature verified; payments re-fetched from Square and amount/currency/order/location checked; idempotent fulfilment; `PUBLIC_BASE_URL` must be https (no Host-header trust); `SQUARE_API_BASE` override ignored in production; secrets only in env vars, never logged or returned.
+- Hardening 2026-11-23: `?preview=` engine pin is owner-only (customers can't bypass locks); 20 wrong admin tokens per IP in 15 min → locked out for the window; startup warning + sales-page banner if `ADMIN_TOKEN` < 24 chars; in production 500 errors show a generic message (details only in logs); malformed `/files` paths → 400; draft token compared in constant time; admin page escapes all customer text; sales page only links `https://` receipts. Legal: Terms delivery clause: estimate 3–5 weeks, delays of up to one month longer possible, beyond that the customer is told and may cancel for a full refund (FTC mail-order rule) and states prices include standard US shipping (also on the print form).
+- Not done yet: CAPTCHA, email verification, automated alerting.
 
 ---
 
@@ -362,7 +394,14 @@ Set on Railway → service → Variables (never commit `.env`). `PORT` is provid
 | `HI3D_CLIENT_ID`, `HI3D_CLIENT_SECRET` | Hi3D keys (platform.hi3d.ai/console/apiKey) → enables Model 2 | – |
 | `ADMIN_TOKEN` | Admin dashboard password-like token | – (admin locked) |
 | `LOCKED_OPTIONS` | Locked options, e.g. `model1,model2:figurine`, or `none` | `model1,model2:figurine` |
-| `PAYMENTS_PROVIDER` | `test` until a real provider is wired | `test` |
+| `PAYMENTS_PROVIDER` | `square` or `test` | auto (`square` if configured) |
+| `SQUARE_ENVIRONMENT` | `sandbox` or `production` | `sandbox` |
+| `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID` | Square app credentials (secret) | – |
+| `SQUARE_WEBHOOK_SIGNATURE_KEY` | From the Square webhook subscription (secret) | – |
+| `PUBLIC_BASE_URL` | The site's https address, used for Square's return link and the webhook URL | – |
+| `SQUARE_WEBHOOK_URL` | Only if the registered webhook URL differs | `PUBLIC_BASE_URL/api/webhooks/square` |
+| `SQUARE_VERSION` | Square API version header | `2026-11-18` |
+| `ALLOW_TEST_PAYMENTS` | `1` re-enables the free test button on the live server (don't, once real) | off |
 | `LEGAL_BUSINESS_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_MAILING_ADDRESS`, `LEGAL_GOVERNING_STATE` | Shown on Terms/Privacy (optional overrides) | Built-in defaults in `server.js`: Print3d Productions LLC · info@print3dproductions.com · 4335 Nobel Drive, #97, San Diego, CA 92122 · California |
 | `PHOTO_RETENTION_DAYS` / `MODEL_RETENTION_DAYS` | Auto-deletion | 30 / 365 |
 | `PREVIEW_PROVIDER` | Force default engine: `fal-rodin` / `hi3d` / `mock` | auto |
@@ -393,6 +432,9 @@ With no keys, everything runs on the **mock** engine (8-second fake generation).
 4. Try Order a 3D print → size + address → test pay → "Order placed".
 5. Owner test without paying: add `?token=<ADMIN_TOKEN>` to the upload page URL.
 **Warning:** on the live site, any option whose engine has real keys will spend real vendor credits once a generation starts.
+
+### Payment test kit (no real money, no AI spend)
+`scripts/fake-square.mjs` is a fake Square server (port 4100) that answers like Square and sends signed webhooks. `scripts/square-test.mjs` runs 38 checks (checkout price, return-page confirmation, webhook fulfilment, $0.01 tamper rejected, forged webhook refused, print order + refund, sales totals, rate limit, security headers). Run both against a copy of the app **without `.env`** (so no AI keys) with: `PAYMENTS_PROVIDER=square SQUARE_ACCESS_TOKEN=fake-local-test-token SQUARE_LOCATION_ID=LOC1 SQUARE_WEBHOOK_SIGNATURE_KEY=testkey PUBLIC_BASE_URL=http://localhost:3000 SQUARE_API_BASE=http://localhost:4100 ADMIN_TOKEN=localadmin LOCKED_OPTIONS=none node server.js`, then `node scripts/fake-square.mjs` and `node scripts/square-test.mjs`. Last run 2026-11-21: all passed.
 
 ### Deploy (Railway)
 Push to `main` → Railway rebuilds the Docker image and redeploys automatically (in-flight jobs are interrupted and become retryable). First-time setup: New Project → Deploy from GitHub repo → add Variables → attach a volume at `/app/data` → region US East → 1 replica → Generate Domain. Custom domain later via Settings → Networking → Custom Domain (CNAME at the registrar). Alternatives: `render.yaml` (Render), or `docker run -p 3000:3000 --env-file .env -v /srv/figurine-data:/app/data figurine-app`.
@@ -428,10 +470,10 @@ Push to `main` → Railway rebuilds the Docker image and redeploys automatically
 1. ~~Set the business details~~ Done 2026-11-21 (built-in defaults, see §10). Owner confirmed the legal name "Print3d Productions LLC".
 2. **Lawyer review**, top issue: Model 2's provider (Hi3D / Hitem3D, Math Magic) appears to be **Hong Kong/China-based**. Under the US DOJ Data Security Program (28 CFR Part 202), sending biometric data of **1,000 or more US persons within 12 months** to a "country of concern" (China incl. Hong Kong) is restricted. Also review: BIPA (Illinois), Texas CUBI, Washington My Health Data Act, CCPA/CPRA and other state laws, vendor-side retention by the AI providers, whether to add arbitration, a registered DMCA agent, and business insurance.
 3. **Delete test jobs made before the consent update** (jobs without a `consent` record).
-4. **Choose and connect a real payment provider** (§7), and decide sales tax and shipping costs/methods (prices currently include no tax or shipping line).
+4. **Turn on Square** (§7 owner steps): sandbox keys → test → production keys. Then the owner tells Claude to push the code to GitHub. **Decide shipping cost** (today prices include standard US shipping; checkout charges no separate shipping) and **decide sales tax** with an accountant (California sales tax likely applies to physical prints shipped to CA; the Terms say tax is shown at checkout if it applies, but no tax line is added yet) and shipping costs.
 5. **Email sending** (private link + receipts) with an email service; currently only stored.
 6. Update `README.md` and `DEPLOY.md` (they still say payments/consent are out of scope).
-7. Rate limiting / abuse protection.
+7. Optional: CAPTCHA on checkout if abuse appears; email sending.
 
 **Product/quality items**
 - Verify Hi3D's left/right convention with a swap test (§6.3).

@@ -79,7 +79,10 @@ function render(job) {
   } else if (s === 'done') {
     const o = job.printOrder || {};
     const a = o.shipping || {};
-    app.innerHTML = '<h1>Order placed 🎉</h1>' +
+    if (o.status === 'refunded') {
+      app.innerHTML = '<h1>Order refunded</h1><p class="muted">This print order was cancelled and refunded to your original payment method.</p>' +
+        (job.files.preview ? viewer(job.files.preview) + downloadBtn(job) : '') + myLink();
+    } else app.innerHTML = '<h1>Order placed 🎉</h1>' +
       '<p class="muted">Your ' + esc(o.size || '') + ' figurine is now with our artists. We’ll ship it to:</p>' +
       '<p style="font-size:14px">' + [a.name, a.line1, a.line2, [a.city, a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>') + '</p>' +
       (job.files.preview ? viewer(job.files.preview) + downloadBtn(job) : '') +
@@ -200,7 +203,8 @@ async function showPrint() {
     f('sState', 'State', 'maxlength="2" placeholder="CA" autocomplete="address-level1"') +
     f('sZip', 'ZIP', 'inputmode="numeric" autocomplete="postal-code"') + '</div>' +
     f('sPhone', 'Phone (optional, for delivery)', 'type="tel" autocomplete="tel"') +
-    '<button class="btn" id="payPrint">Continue to payment</button><div id="printErr"></div></div>';
+    '<p class="muted" style="font-size:12.5px">Each figurine is custom-made: once production starts, the order can’t be cancelled. Price includes standard US shipping. Estimated delivery 3–5 weeks. You’ll pay on Square’s secure page; we never see your card details. By continuing you agree to the <a href="terms.html" target="_blank">Terms</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</p>' +
+    '<button class="btn" id="payPrint">Continue to secure payment</button><div id="printErr"></div></div>';
   document.getElementById('payPrint').onclick = async (e) => {
     const v = (id) => document.getElementById(id).value;
     e.currentTarget.disabled = true;

@@ -38,7 +38,7 @@ async function load() {
       ? '<div class="card" style="padding:6px 14px">' + p.jobs.slice().reverse().map(j =>
           '<p style="display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #eef2f1;padding:8px 0;margin:0">' +
           '<span>' + esc(NAME[j.subject] || 'Model 1 figurine') + '<br><span class="muted" style="font-size:12.5px">' + new Date(j.createdAt).toLocaleString() + '</span></span>' +
-          '<span style="text-align:right">' + esc(STATUS[j.status] || j.status) +
+          '<span style="text-align:right">' + esc(j.printOrder && j.printOrder.status === 'refunded' ? 'Print refunded' : STATUS[j.status] || j.status) +
           (j.status !== 'deleted' ? '<br><a href="review.html?job=' + j.id + '&t=' + j.token + '&pass=' + PASS + '&pt=' + PT + '">open</a>' : '') + '</span></p>'
         ).join('') + '</div>'
       : '<p class="muted">No models yet.</p>');

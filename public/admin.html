@@ -14,6 +14,7 @@
 </head>
 <body>
 <h1>Timing dashboard</h1>
+<p><a id="salesLink" href="sales.html"><b>Sales dashboard →</b></a> <span class="muted">(what customers bought, sizes, prices)</span></p>
 <p class="muted">Every generation call, timed server-side. Default engine: <span id="prov"></span><span id="bal"></span></p>
 <div class="card" style="overflow-x:auto">
   <table id="tbl">
@@ -23,7 +24,7 @@
 <p class="footer-link"><a href="index.html">Back to app</a></p>
 
 <script>
-function esc(s) { return String(s).replace(/</g, '&lt;'); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 
 // Show customer-facing model names, never the vendor ids.
 function modelName(id) {
@@ -80,6 +81,7 @@ function photosCell(job) {
 function printCell(job) {
   const o = job.printOrder;
   if (!o) return '<td class="muted">—</td>';
+  if (o.status === 'refunded') return '<td class="muted">' + esc(o.size) + ' · refunded</td>';
   if (o.status !== 'paid') return '<td class="muted">' + esc(o.size) + ' · awaiting payment</td>';
   const a = o.shipping || {};
   return '<td><b>' + esc(o.size) + '</b> · $' + (o.cents / 100).toFixed(2) + ' paid<br><span class="muted" style="font-size:12px">' +
@@ -95,6 +97,7 @@ function statusPill(s) {
 // Admin endpoints are gated — pass the token via the URL: /admin.html?token=YOUR_ADMIN_TOKEN
 const TOKEN = new URLSearchParams(location.search).get('token') || '';
 const ADMIN = { headers: { 'x-admin-token': TOKEN } };
+document.getElementById('salesLink').href = 'sales.html?token=' + encodeURIComponent(TOKEN);
 
 async function load() {
   const jobsRes = await fetch('/api/jobs', ADMIN);

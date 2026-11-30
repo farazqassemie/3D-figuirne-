@@ -11,40 +11,103 @@ import { retentionDays, deleteJobData, startRetentionSweeper } from './lib/reten
 import {
   pricing, paymentProvider, getPass, ownsPass, remaining, useCredit, publicPass,
   startPackCheckout, startPrintCheckout, getPayment, publicPayment, fulfillPayment, afterPaymentUrl,
+  checkoutUrl, confirmWithSquare, handleSquareEvent, testPaymentsAllowed,
 } from './lib/commerce.js';
+import { verifyWebhookSignature, squareConfigured, squareEnvironment, webhookUrl } from './lib/square.js';
+import { securityHeaders, rateLimit } from './lib/security.js';
+import { salesReport } from './lib/sales.js';
 
 // Version of the consent wording on the upload page (flow3.html). Bump it
 // whenever that wording, the Terms, or the Privacy Policy change materially, so
 // each job records exactly which text the customer agreed to.
-const CONSENT_VERSION = '2026-11-21';
+const CONSENT_VERSION = '2026-11-21.2';
 const CONSENT_FIELDS = ['consentAge', 'consentRights', 'consentBiometric', 'consentTerms'];
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+// Railway (and most hosts) put one proxy in front of the app; this makes
+// req.ip the real visitor (for rate limits) and req.secure reflect HTTPS.
+app.set('trust proxy', 1);
+app.use(securityHeaders);
+
+// Square webhook. Registered BEFORE express.json() because the signature is
+// computed over the exact raw bytes Square sent.
+app.post('/api/webhooks/square', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+  if (!verifyWebhookSignature(req.body, req.get('x-square-hmacsha256-signature'))) {
+    return res.status(403).json({ error: 'Invalid signature' });
+  }
+  let event;
+  try { event = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).json({ error: 'Bad JSON' }); }
+  try {
+    const result = await handleSquareEvent(event);
+    console.log(`square webhook ${event.type} ${event.event_id}: ${result}`);
+    res.json({ ok: true });
+  } catch (err) {
+    // Non-2xx makes Square retry later (e.g. if Square's API blipped).
+    console.error(`square webhook ${event?.type} ${event?.event_id} failed: ${err.message}`);
+    res.status(500).json({ error: 'Temporary problem, please retry' });
+  }
+});
+
+app.use(express.json({ limit: '64kb' }));
 app.use(express.static('public'));
 
-// Admin surfaces (job list, vendor balance) expose every job + the Hi3D balance,
-// so they are gated behind a shared secret. Set ADMIN_TOKEN in .env, then open
-// /admin.html?token=YOUR_TOKEN. Customer endpoints stay open.
+// Admin surfaces (job list, sales, vendor balance) expose every job + customer
+// details, so they are gated behind a shared secret. Set ADMIN_TOKEN, then open
+// /admin.html?token=YOUR_TOKEN. Compared in constant time.
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const x = crypto.createHash('sha256').update(a).digest();
+  const y = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+const ADMIN_TOKEN_STRONG = !!ADMIN_TOKEN && ADMIN_TOKEN.length >= 24;
+if (ADMIN_TOKEN && !ADMIN_TOKEN_STRONG) {
+  console.warn('WARNING: ADMIN_TOKEN is short. Use at least 24 random characters (it protects all customer data).');
+}
+// Wrong admin tokens are counted per visitor: after 20 wrong tries in 15 minutes
+// that visitor can't try again until the window ends (stops guessing).
+const adminFails = new Map();
+function adminLockedOut(ip) {
+  const f = adminFails.get(ip);
+  return !!f && f.count >= 20 && Date.now() < f.reset;
+}
+function noteAdminFail(ip) {
+  const t = Date.now();
+  let f = adminFails.get(ip);
+  if (!f || t > f.reset) { f = { count: 0, reset: t + 15 * 60 * 1000 }; adminFails.set(ip, f); }
+  f.count += 1;
+}
+setInterval(() => { const t = Date.now(); for (const [k, f] of adminFails) if (t > f.reset) adminFails.delete(k); }, 15 * 60 * 1000).unref();
+function isAdmin(req) {
+  const given = req.get('x-admin-token') || req.query.token;
+  if (!ADMIN_TOKEN || !given || typeof given !== 'string') return false;
+  if (adminLockedOut(req.ip)) return false;
+  if (safeEqual(given, ADMIN_TOKEN)) return true;
+  noteAdminFail(req.ip);
+  return false;
+}
 function requireAdmin(req, res, next) {
-  const t = req.get('x-admin-token') || req.query.token;
-  if (ADMIN_TOKEN && t === ADMIN_TOKEN) return next();
+  if (isAdmin(req)) return next();
   return res.status(401).json({ error: 'Admin auth required — set ADMIN_TOKEN in .env and pass ?token=.' });
 }
 
 // A caller "owns" a job if it presents that job's capability token (?t=), or the
 // admin token as a master key. This is what stops one customer from seeing
 // another's photos/model just by knowing (or guessing) a job id.
-function isAdmin(req) {
-  return !!ADMIN_TOKEN && (req.get('x-admin-token') || req.query.token) === ADMIN_TOKEN;
+function ownsJob(req, job) {
+  if (job.token && safeEqual(req.query.t || req.get('x-job-token'), job.token)) return true;
+  return isAdmin(req);
 }
 
-function ownsJob(req, job) {
-  const t = req.query.t || req.get('x-job-token');
-  if (job.token && t === job.token) return true;
-  return !!ADMIN_TOKEN && (req.get('x-admin-token') || req.query.token) === ADMIN_TOKEN;
-}
+// Abuse limits per visitor (IP). Generous for real customers, tight enough to
+// stop scripts from hammering uploads, checkouts or guessing links.
+const limitUploads = rateLimit('uploads', 20, 10 * 60 * 1000);
+const limitCheckout = rateLimit('checkout', 30, 10 * 60 * 1000);
+const limitActions = rateLimit('actions', 120, 10 * 60 * 1000);
+const limitReads = rateLimit('reads', 1200, 10 * 60 * 1000);
+app.use('/api', limitReads);
 
 // Serve ONLY a job's own uploads/mesh under /files, and ONLY to someone holding
 // that job's token (or admin). Never job records, other jobs' files, dotfiles,
@@ -52,7 +115,8 @@ function ownsJob(req, job) {
 app.use(
   '/files',
   (req, res, next) => {
-    const p = decodeURIComponent(req.path);
+    let p;
+    try { p = decodeURIComponent(req.path); } catch { return res.status(400).end(); }
     const m = p.match(/^\/uploads\/([a-f0-9]{12})\/[^/]+$/);
     if (!m || p.includes('..')) return res.status(403).end();
     const job = getJob(m[1]);
@@ -91,7 +155,9 @@ const PREVIEW_PROVIDERS = ['mock', 'fal-rodin', 'hi3d'];
 function withNewJob(flow) {
   return (req, res, next) => {
     const job = createJob(flow);
-    if (PREVIEW_PROVIDERS.includes(req.query.preview)) {
+    // Owner-only: a customer must never be able to pick a locked or different
+    // paid engine by adding ?preview= to the address.
+    if (PREVIEW_PROVIDERS.includes(req.query.preview) && isAdmin(req)) {
       update(job.id, { providerOverrides: { preview: req.query.preview } });
     }
     req.jobId = job.id;
@@ -120,7 +186,7 @@ function engineChoiceFrom(body) {
   return out;
 }
 
-app.post('/api/flow3', withNewJob(3), upload.array('photos', 8), (req, res) => {
+app.post('/api/flow3', limitUploads, withNewJob(3), upload.array('photos', 8), (req, res) => {
   // Any rejection below must not leave the customer's photos on disk.
   const reject = (status, error) => {
     fs.rmSync(jobDir(req.jobId), { recursive: true, force: true });
@@ -202,47 +268,57 @@ app.post('/api/jobs/:id/approve', (req, res) => {
 // Prices and pack sizes for the pages (single source: lib/commerce.js).
 app.get('/api/pricing', (req, res) => res.json(pricing()));
 
-// Where the browser goes to pay. Test mode: our own test page (no card details
-// are ever collected). A real provider will return its hosted checkout URL here.
-function payUrl(payment) {
-  return `pay.html?p=${payment.id}&k=${payment.token}`;
-}
-
-app.post('/api/checkout/pack', (req, res, next) => {
+// Where the browser goes to pay: Square's hosted checkout page (or, in
+// development, our test page). Prices always come from lib/commerce.js.
+app.post('/api/checkout/pack', limitCheckout, async (req, res, next) => {
   try {
-    const { payment } = startPackCheckout({
+    const { payment, pass } = startPackCheckout({
       packId: req.body?.pack, email: req.body?.email,
       engine: req.body?.engine, subject: req.body?.subject,
       topUpPassId: req.body?.pass, topUpToken: req.body?.pt,
       draftJobId: req.body?.draftJob, draftToken: req.body?.draftToken,
     });
-    res.json({ payUrl: payUrl(payment) });
+    res.json({ payUrl: await checkoutUrl(payment, { buyerEmail: pass.email }) });
   } catch (err) { next(err); }
 });
 
-app.post('/api/jobs/:id/print-checkout', (req, res, next) => {
+app.post('/api/jobs/:id/print-checkout', limitCheckout, async (req, res, next) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
   try {
     const { payment } = startPrintCheckout(job, { sizeId: req.body?.size, shipping: req.body?.shipping });
-    res.json({ payUrl: payUrl(payment) });
+    res.json({ payUrl: await checkoutUrl(payment, { buyerEmail: payment.email || undefined }) });
   } catch (err) { next(err); }
+});
+
+// The customer is back from Square's page: ask Square (server to server)
+// whether it was paid. The webhook does the same independently.
+app.post('/api/payments/:id/confirm', limitActions, async (req, res, next) => {
+  const p = getPayment(req.params.id);
+  if (!p || !safeEqual(req.query.k, p.token)) return res.status(404).json({ error: 'Payment not found' });
+  try {
+    const now = p.provider === 'square' && p.status !== 'paid' ? await confirmWithSquare(p) : p;
+    res.json({ ...publicPayment(now), next: now.status === 'paid' ? afterPaymentUrl(now) : null });
+  } catch (err) {
+    console.error(`confirm ${p.id} failed: ${err.message}`);
+    res.json({ ...publicPayment(p), next: null, checking: true });
+  }
 });
 
 // The pay page reads the amount and description (needs the payment's key).
 app.get('/api/payments/:id', (req, res) => {
   const p = getPayment(req.params.id);
-  if (!p || p.token !== req.query.k) return res.status(404).json({ error: 'Payment not found' });
+  if (!p || !safeEqual(req.query.k, p.token)) return res.status(404).json({ error: 'Payment not found' });
   res.json({ ...publicPayment(p), next: p.status === 'paid' ? afterPaymentUrl(p) : null });
 });
 
 // TEST MODE ONLY: stands in for the provider confirming the payment. Disabled
 // automatically as soon as PAYMENTS_PROVIDER is set to a real provider.
-app.post('/api/payments/:id/test-complete', (req, res, next) => {
-  if (paymentProvider() !== 'test') return res.status(404).json({ error: 'Not found' });
+app.post('/api/payments/:id/test-complete', limitActions, (req, res, next) => {
+  if (paymentProvider() !== 'test' || !testPaymentsAllowed()) return res.status(404).json({ error: 'Not found' });
   const p = getPayment(req.params.id);
-  if (!p || p.token !== req.query.k) return res.status(404).json({ error: 'Payment not found' });
+  if (!p || p.provider !== 'test' || !safeEqual(req.query.k, p.token)) return res.status(404).json({ error: 'Payment not found' });
   try {
     const done = fulfillPayment(p.id, 'test');
     res.json({ ok: true, next: afterPaymentUrl(done) });
@@ -252,11 +328,11 @@ app.post('/api/payments/:id/test-complete', (req, res, next) => {
 // A customer's pass: generations left and their models (private link).
 app.get('/api/passes/:id', (req, res) => {
   const pass = getPass(req.params.id);
-  if (!ownsPass(pass, req.query.pt)) return res.status(404).json({ error: 'Not found' });
+  if (!pass || !safeEqual(req.query.pt, pass.token)) return res.status(404).json({ error: 'Not found' });
   res.json(publicPass(pass));
 });
 
-app.post('/api/jobs/:id/regenerate', (req, res) => {
+app.post('/api/jobs/:id/regenerate', limitActions, (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
@@ -291,7 +367,7 @@ app.post('/api/jobs/:id/regenerate', (req, res) => {
 
 // Customer-initiated deletion of their photos and model (privacy-law requests
 // and the biometric policy's "delete any time" promise).
-app.post('/api/jobs/:id/delete', (req, res) => {
+app.post('/api/jobs/:id/delete', limitActions, (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
@@ -300,6 +376,25 @@ app.post('/api/jobs/:id/delete', (req, res) => {
   }
   deleteJobData(job.id, 'customer request');
   res.json({ ok: true });
+});
+
+// Sales data for business decisions: who bought what, which size, at what
+// price, plus totals. Admin only (contains customer emails and addresses).
+app.get('/api/admin/sales', requireAdmin, (req, res) => {
+  res.json(salesReport({ from: req.query.from, to: req.query.to, includeTest: req.query.test === '1' }));
+});
+
+// Payment setup status for the admin page (never shows any secret).
+app.get('/api/admin/payments-status', requireAdmin, (req, res) => {
+  res.json({
+    provider: paymentProvider(),
+    squareConfigured: squareConfigured(),
+    squareEnvironment: squareEnvironment(),
+    webhookUrl: webhookUrl() || null,
+    webhookKeySet: !!process.env.SQUARE_WEBHOOK_SIGNATURE_KEY,
+    testPaymentsAllowed: testPaymentsAllowed(),
+    adminTokenStrong: ADMIN_TOKEN_STRONG,
+  });
 });
 
 app.get('/api/jobs', requireAdmin, (req, res) => {
@@ -357,6 +452,12 @@ app.use((err, req, res, next) => {
   } else if (err.status) {
     status = err.status; // e.g. the fileFilter's 400 for non-image uploads
     message = err.message;
+  }
+  if (status >= 500) {
+    // Log the real cause for the owner; customers get a plain message so no
+    // internal details (file paths, provider errors) leak out.
+    console.error(`${req.method} ${req.path} failed: ${err.stack || err.message}`);
+    if (process.env.NODE_ENV === 'production') message = 'Something went wrong on our side. Please try again in a moment.';
   }
   if (req.jobId) {
     const job = getJob(req.jobId);

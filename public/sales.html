@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sales</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { max-width: 1100px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; font-size: 14px; }
+  .bar input[type=date] { padding: 6px 8px; border: 1.5px solid #c8d2cf; border-radius: 8px; font-size: 14px; }
+  .bar button { background: #fff; border: 1.5px solid #c8d2cf; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13.5px; }
+  .bar button.on { border-color: #0f766e; color: #0f766e; font-weight: 600; }
+  .bar .dl { background: #0f766e; color: #fff; border-color: #0f766e; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+  .tile { background: #fff; border: 1px solid #dde4e2; border-radius: 12px; padding: 12px 14px; }
+  .tile .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12.5px; color: #5d6e6a; }
+  .tile .s { font-size: 12px; color: #5d6e6a; margin-top: 2px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+  .cols .card { margin: 0; }
+  .card h2 { margin-top: 0; font-size: 15px; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.problem td { background: #fdeaea; }
+  .setup { font-size: 13.5px; }
+  .setup.warn { background: #fff8e1; border-color: #f2d58a; }
+  .small { font-size: 12px; color: #5d6e6a; }
+</style>
+</head>
+<body>
+<h1>Sales</h1>
+<p class="muted">What customers bought, which size, at what price. <a id="jobsLink" href="admin.html">Jobs dashboard →</a></p>
+<div class="card setup" id="setup">Checking payment setup…</div>
+
+<div class="bar" id="range">
+  <button data-days="7">Last 7 days</button>
+  <button data-days="30">Last 30 days</button>
+  <button data-month="1">This month</button>
+  <button data-all="1" class="on">All time</button>
+  <span>From <input type="date" id="from"> to <input type="date" id="to"></span>
+  <label><input type="checkbox" id="test"> include test payments</label>
+  <button class="dl" id="csv">Download CSV</button>
+</div>
+
+<div id="app"><div class="spin"></div></div>
+<p class="footer-link"><a href="index.html">Back to app</a></p>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+const H = { headers: { 'x-admin-token': TOKEN } };
+document.getElementById('jobsLink').href = 'admin.html?token=' + encodeURIComponent(TOKEN);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const money = (c) => '$' + ((c || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (x) => x == null ? '—' : Math.round(x * 100) + '%';
+const app = document.getElementById('app');
+const fromEl = document.getElementById('from'), toEl = document.getElementById('to'), testEl = document.getElementById('test');
+let last = null;
+
+const ymd = (d) => d.toISOString().slice(0, 10);
+document.querySelectorAll('#range button[data-days], #range button[data-month], #range button[data-all]').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    const now = new Date();
+    if (b.dataset.days) { fromEl.value = ymd(new Date(now - (b.dataset.days - 1) * 864e5)); toEl.value = ymd(now); }
+    else if (b.dataset.month) { fromEl.value = ymd(new Date(now.getFullYear(), now.getMonth(), 1)); toEl.value = ymd(now); }
+    else { fromEl.value = ''; toEl.value = ''; }
+    load();
+  };
+});
+[fromEl, toEl].forEach((el) => el.onchange = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); load(); });
+testEl.onchange = load;
+
+async function setup() {
+  const el = document.getElementById('setup');
+  const r = await fetch('/api/admin/payments-status', H);
+  if (r.status === 401) { el.innerHTML = '<div class="error">Admin access required. Open this page as <code>/sales.html?token=YOUR_ADMIN_TOKEN</code>.</div>'; return false; }
+  const s = await r.json();
+  if (s.provider === 'square' && s.squareConfigured) {
+    el.className = 'card setup' + (s.squareEnvironment === 'sandbox' || !s.webhookKeySet ? ' warn' : '');
+    el.innerHTML = '<b>Payments: Square</b> · ' + (s.squareEnvironment === 'production' ? 'LIVE (real money)' : 'Sandbox (test cards, no real money)') +
+      (s.adminTokenStrong ? '' : '<br><b>Admin token is too short</b> — set ADMIN_TOKEN on Railway to 24+ random characters.') +
+      ' · webhook ' + (s.webhookKeySet ? 'signature key set ✓' : '<b>signature key missing</b>') +
+      '<br><span class="small">Webhook address to register in Square: ' + esc(s.webhookUrl) + '</span>';
+  } else {
+    el.className = 'card setup warn';
+    el.innerHTML = '<b>Payments: ' + (s.provider === 'test' ? 'test mode' : esc(s.provider)) + '</b> — Square is not connected yet' +
+      (s.provider === 'test' && !s.testPaymentsAllowed ? '; checkout is switched off on this server.' : '.');
+  }
+  return true;
+}
+
+function table(title, obj, withPrice) {
+  const rows = Object.entries(obj);
+  if (!rows.length) return '<div class="card"><h2>' + title + '</h2><p class="muted">No sales yet.</p></div>';
+  const total = rows.reduce((t, [, v]) => t + v.cents, 0) || 1;
+  return '<div class="card"><h2>' + title + '</h2><table><tr><th></th>' + (withPrice ? '<th class="r">Price</th>' : '') +
+    '<th class="r">Sold</th><th class="r">Revenue</th><th class="r">Share</th></tr>' +
+    rows.sort((a, b) => b[1].cents - a[1].cents).map(([k, v]) =>
+      '<tr><td>' + esc(k) + '</td>' + (withPrice ? '<td class="r">' + (v.price ? money(v.price) : '') + '</td>' : '') +
+      '<td class="r">' + v.count + '</td><td class="r">' + money(v.cents) + '</td><td class="r">' + pct(v.cents / total) + '</td></tr>').join('') +
+    '</table></div>';
+}
+
+function statusPill(s) {
+  const cls = s === 'paid' ? 'ok' : s === 'not paid' ? 'run' : 'bad';
+  return '<span class="pill ' + cls + '">' + esc(s.replace('_', ' ')) + '</span>';
+}
+
+async function load() {
+  const q = new URLSearchParams();
+  if (fromEl.value) q.set('from', fromEl.value);
+  if (toEl.value) q.set('to', toEl.value);
+  if (testEl.checked) q.set('test', '1');
+  const r = await fetch('/api/admin/sales?' + q, H);
+  if (!r.ok) { app.innerHTML = '<div class="error">Could not load sales (' + r.status + ').</div>'; return; }
+  const d = last = await r.json();
+  const s = d.summary;
+  const tiles = [
+    ['Net revenue', money(s.netCents), s.refundedCents ? money(s.refundedCents) + ' refunded' : 'after refunds'],
+    ['Paid orders', s.paidOrders, 'average ' + money(s.averageOrderCents)],
+    ['Generation packs', money(s.packCents), s.checkoutPacks.paid + ' sold · ' + pct(s.checkoutPacks.rate) + ' of checkouts paid'],
+    ['3D prints', money(s.printCents), s.checkoutPrints.paid + ' sold · ' + pct(s.checkoutPrints.rate) + ' of checkouts paid'],
+    ['Customers', s.customers, s.repeatCustomers + ' bought more than once'],
+    ['Generations', s.generations.bought + ' sold', s.generations.used + ' used'],
+  ];
+  app.innerHTML =
+    (d.range.includeTest ? '<div class="card setup warn">Test payments are included — these numbers include fake money.</div>' : '') +
+    (s.problems ? '<div class="error">' + s.problems + ' payment(s) need attention (highlighted below).</div>' : '') +
+    '<div class="tiles">' + tiles.map(([l, v, sub]) => '<div class="tile"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>').join('') + '</div>' +
+    '<div class="cols">' + table('Generation packs', d.byPack, true) + table('3D print sizes', d.bySize, true) + '</div><div style="height:10px"></div>' +
+    '<div class="cols">' + table('By model option', d.byOption) + table('Prints by US state', d.byState) +
+    (d.daily.length ? '<div class="card"><h2>Revenue by day</h2><table><tr><th>Day</th><th class="r">Packs</th><th class="r">Prints</th></tr>' +
+      d.daily.slice().reverse().map((x) => '<tr><td>' + x.date + '</td><td class="r">' + money(x.packs) + '</td><td class="r">' + money(x.prints) + '</td></tr>').join('') + '</table></div>' : '') +
+    '</div>' +
+    '<h2>All orders</h2><div class="card" style="overflow-x:auto;padding:8px"><table>' +
+    '<tr><th>Date</th><th>Customer</th><th>Bought</th><th>Size / pack</th><th>Model option</th><th class="r">Price</th><th>Status</th><th>Ship to</th><th></th></tr>' +
+    (d.rows.length ? d.rows.map((x) =>
+      '<tr class="' + (x.problem ? 'problem' : '') + '"' + (x.problem ? ' title="' + esc(x.problem) + '"' : '') + '>' +
+      '<td class="num">' + new Date(x.date).toLocaleString() + '</td>' +
+      '<td>' + (x.email ? esc(x.email) : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + esc(x.product) + (x.test ? ' <span class="small">(test)</span>' : '') + '</td>' +
+      '<td><b>' + esc(x.item) + '</b></td>' +
+      '<td>' + esc(x.option || '—') + '</td>' +
+      '<td class="r">' + money(x.cents) + (x.refundedCents ? '<br><span class="small">−' + money(x.refundedCents) + '</span>' : '') + '</td>' +
+      '<td>' + statusPill(x.status) + (x.problem ? '<br><span class="small">' + esc(x.problem) + '</span>' : '') + '</td>' +
+      '<td class="small">' + esc(x.shipTo || '') + '</td>' +
+      '<td class="small">' + (/^https:\/\//.test(x.receiptUrl || '') ? '<a href="' + esc(x.receiptUrl) + '" target="_blank" rel="noopener noreferrer">receipt</a><br>' : '') +
+        (x.jobId ? '<a href="review.html?job=' + esc(x.jobId) + '&token=' + encodeURIComponent(TOKEN) + '">model</a>' : '') + '</td></tr>'
+    ).join('') : '<tr><td colspan="9" class="muted">No orders in this period.</td></tr>') +
+    '</table></div>';
+}
+
+// Spreadsheet export of every order in the current view.
+document.getElementById('csv').onclick = () => {
+  if (!last) return;
+  const cols = ['date', 'status', 'product', 'item', 'option', 'cents', 'refundedCents', 'netCents', 'email', 'shipTo', 'state', 'provider', 'squarePaymentId', 'id', 'jobId', 'problem'];
+  const cell = (v) => {
+    let s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const lines = [cols.join(',')].concat(last.rows.map((r) => cols.map((c) => cell(c.endsWith('ents') ? (r[c] / 100).toFixed(2) : r[c])).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = 'sales-' + (fromEl.value || 'all') + (toEl.value ? '-to-' + toEl.value : '') + '.csv';
+  a.click();
+};
+
+setup().then((ok) => ok && load());
+</script>
+</body>
+</html>

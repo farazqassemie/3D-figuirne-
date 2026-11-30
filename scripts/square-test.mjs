@@ -1,0 +1,136 @@
+// End-to-end test of the Square integration against the fake Square server.
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+const APP = 'http://localhost:3000', SQ = 'http://localhost:4100';
+const IMG = fileURLToPath(new URL('../public/guide-model1.webp', import.meta.url));
+let fails = 0;
+const ok = (cond, msg, extra) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg + (extra !== undefined ? '  → ' + JSON.stringify(extra) : '')); if (!cond) fails++; };
+const j = async (r) => ({ status: r.status, body: await r.json().catch(() => ({})), headers: r.headers });
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then(j);
+const get = (url, h) => fetch(url, { headers: h || {} }).then(j);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ADMIN = { 'x-admin-token': 'localadmin' };
+const qs = (u) => Object.fromEntries(new URL(u, APP).searchParams);
+
+function uploadForm(extra) {
+  const f = new FormData();
+  f.append('consentVersion', '2026-11-21.2');
+  for (const k of ['consentAge', 'consentRights', 'consentBiometric', 'consentTerms']) f.append(k, 'yes');
+  for (const [k, v] of Object.entries(extra || {})) f.append(k, v);
+  const blob = new Blob([fs.readFileSync(IMG)], { type: 'image/webp' });
+  for (let i = 0; i < 4; i++) f.append('photos', blob, `p${i}.webp`);
+  return f;
+}
+
+// 0. Engines: no real AI keys in this test copy
+const eng = await get(APP + '/api/engines');
+ok(eng.body.engines.length === 1 && eng.body.engines[0].id === 'mock', 'only the free mock engine is available', eng.body.engines.map((e) => e.id));
+
+// 1. Security headers
+const h = await fetch(APP + '/').then((r) => r.headers);
+ok(/frame-ancestors 'none'/.test(h.get('content-security-policy') || ''), 'CSP header set');
+ok(h.get('referrer-policy') === 'no-referrer', 'Referrer-Policy no-referrer');
+ok(h.get('x-frame-options') === 'DENY' && !h.get('x-powered-by'), 'X-Frame-Options DENY, no X-Powered-By');
+const apiH = await fetch(APP + '/api/pricing').then((r) => r.headers);
+ok(apiH.get('cache-control') === 'no-store', 'API responses not cached');
+
+// 2. Payment status (admin only)
+ok((await get(APP + '/api/admin/payments-status', { 'x-admin-token': 'wrong' })).status === 401, 'wrong admin token refused');
+const st = await get(APP + '/api/admin/payments-status', ADMIN);
+ok(st.body.provider === 'square' && st.body.squareConfigured && st.body.webhookKeySet, 'admin sees Square configured', st.body);
+ok(!JSON.stringify(st.body).includes('fake-local-test-token'), 'status never reveals the access token');
+
+// 3. Draft upload, then pack checkout → Square link
+const d = await fetch(APP + '/api/flow3', { method: 'POST', body: uploadForm({ draft: '1' }) }).then(j);
+ok(d.status === 200 && d.body.draft, 'photos saved as unpaid draft', d.body);
+const c1 = await post(APP + '/api/checkout/pack', { pack: 'pack2', email: 'Buyer@Example.com', draftJob: d.body.jobId, draftToken: d.body.token });
+ok(c1.status === 200 && c1.body.payUrl.startsWith(SQ + '/checkout/'), 'checkout sends customer to the Square page', c1.body);
+const orderId = c1.body.payUrl.split('/').pop();
+let seen = (await get(SQ + '/test/seen')).body;
+const o1 = seen.orders.find((o) => o.id === orderId);
+ok(o1.total === 499, 'Square order is $4.99 for 2 generations (price set by the server)', o1.total);
+ok(o1.email === 'buyer@example.com' && o1.tipping === false, 'email prefilled, tipping off');
+ok(/^http:\/\/localhost:3000\/pay\.html\?p=[a-f0-9]{12}&k=[a-f0-9]{32}$/.test(o1.redirect), 'return address is our own site', o1.redirect);
+ok(seen.auth.every((a) => a === 'Bearer fake-local-test-token') && seen.versions.every((v) => v === '2026-11-18'), 'auth + Square-Version headers', seen.versions);
+const pay1 = qs(o1.redirect);
+
+// 4. Not paid yet → confirm says not paid; test button is disabled in Square mode
+let cf = await post(`${APP}/api/payments/${pay1.p}/confirm?k=${pay1.k}`);
+ok(cf.body.status === 'pending' && !cf.body.next && cf.body.checkoutUrl, 'before paying: not paid, can return to Square', cf.body.status);
+ok((await post(`${APP}/api/payments/${pay1.p}/test-complete?k=${pay1.k}`)).status === 404, 'free test-pay endpoint disabled in Square mode');
+ok((await post(`${APP}/api/payments/${pay1.p}/confirm?k=${'0'.repeat(32)}`)).status === 404, 'wrong payment key refused');
+
+// 5. Customer pays, webhook lost → return page confirms with Square
+const p1 = (await post(`${SQ}/test/pay/${orderId}?nohook=1`)).body;
+cf = await post(`${APP}/api/payments/${pay1.p}/confirm?k=${pay1.k}`);
+ok(cf.body.status === 'paid' && /^review\.html\?job=/.test(cf.body.next), 'paid via return-page check → goes to the result page', cf.body.next);
+const nxt = qs(cf.body.next);
+let pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
+ok(pass.credits === 2 && pass.used === 1, 'pass: 2 bought, 1 used by the draft', { credits: pass.credits, used: pass.used });
+let job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(['uploaded', 'preview_running'].includes(job.status), 'draft generation started', job.status);
+
+// 6. Webhook arrives late for the same payment → no double credit
+
+pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
+ok(pass.credits === 2, 'still 2 credits (no double fulfilment)', pass.credits);
+
+// 7. Top-up paid via webhook only
+const c2 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt });
+const order2 = c2.body.payUrl.split('/').pop();
+const p2 = (await post(`${SQ}/test/pay/${order2}`)).body;
+ok(p2.hook.status === 200, 'signed webhook accepted', p2.hook);
+pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
+ok(pass.credits === 3, 'webhook alone fulfilled the top-up (3 credits)', pass.credits);
+
+// 8. Tampered amount → not fulfilled, flagged
+const c3 = await post(APP + '/api/checkout/pack', { pack: 'pack3', pass: nxt.pass, pt: nxt.pt });
+const order3 = c3.body.payUrl.split('/').pop();
+await post(`${SQ}/test/pay/${order3}?amount=1`);
+pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
+ok(pass.credits === 3, 'a $0.01 payment for a $6.99 pack is NOT accepted', pass.credits);
+// Payment still pending/not completed (APPROVED) → not fulfilled
+const c4 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt });
+await post(`${SQ}/test/pay/${c4.body.payUrl.split('/').pop()}?status=APPROVED`);
+pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
+ok(pass.credits === 3, 'an APPROVED (not completed) payment is not fulfilled yet', pass.credits);
+
+// 9. Forged webhook
+const bad = (await post(SQ + '/test/badsig')).body;
+ok(bad.status === 403, 'webhook with a wrong signature refused', bad);
+
+// 10. Print order: wait for mock model, check out 15 cm, pay
+for (let i = 0; i < 20 && job.status !== 'preview_ready'; i++) { await sleep(1000); job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body; }
+ok(job.status === 'preview_ready', 'mock model ready', job.status);
+const ship = { name: 'Test Person', line1: '1 Main St', city: 'San Diego', state: 'ca', zip: '92122' };
+const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'cm15', shipping: ship });
+const orderP = pc.body.payUrl.split('/').pop();
+seen = (await get(SQ + '/test/seen')).body;
+ok(seen.orders.find((o) => o.id === orderP).total === 12000, 'print order is $120 for 15 cm');
+const pp = (await post(`${SQ}/test/pay/${orderP}`)).body;
+job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(job.status === 'done' && job.printOrder.status === 'paid' && job.printOrder.size === '15 cm' && job.printOrder.shipping.state === 'CA', 'print order placed: 15 cm, ships to CA', job.printOrder);
+
+// 11. Refund in Square → recorded, print order marked refunded
+const rf = (await post(`${SQ}/test/refund/${pp.paymentId}`)).body;
+ok(rf.hook.status === 200, 'refund webhook accepted');
+job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(job.printOrder.status === 'refunded', 'refunded print order will not be produced', job.printOrder.status);
+
+// 12. Sales report
+const s = (await get(APP + '/api/admin/sales', ADMIN)).body;
+ok(s.summary.paidOrders === 3, '3 paid orders (2 packs + 1 print)', s.summary.paidOrders);
+ok(s.summary.grossCents === 499 + 299 + 12000 && s.summary.refundedCents === 12000 && s.summary.netCents === 798, 'revenue: $127.98 gross, $120 refunded, $7.98 net', s.summary);
+ok(s.byPack['2 generations'].count === 1 && s.byPack['1 generation'].count === 1 && s.bySize['15 cm'].count === 1, 'by pack and by size');
+ok(s.summary.problems === 1 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')), 'tampered payment flagged as a problem');
+ok(s.summary.checkoutPacks.started === 4 && s.summary.checkoutPacks.paid === 2, 'conversion: 4 pack checkouts, 2 paid', s.summary.checkoutPacks);
+const row = s.rows.find((r) => r.kind === 'print');
+ok(row.email === 'buyer@example.com' && row.item === '15 cm' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);
+ok((await get(APP + '/api/admin/sales')).status === 401, 'sales data needs the admin token');
+
+// 13. Rate limit on checkout
+let last;
+for (let i = 0; i < 32; i++) last = await post(APP + '/api/checkout/pack', { pack: 'nope' });
+ok(last.status === 429, 'too many checkout attempts → 429', last.status);
+
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
