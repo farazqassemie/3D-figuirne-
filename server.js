@@ -457,7 +457,9 @@ app.use((err, req, res, next) => {
     // Log the real cause for the owner; customers get a plain message so no
     // internal details (file paths, provider errors) leak out.
     console.error(`${req.method} ${req.path} failed: ${err.stack || err.message}`);
-    if (process.env.NODE_ENV === 'production') message = 'Something went wrong on our side. Please try again in a moment.';
+    // Messages we wrote on purpose (err.status set, e.g. "Payments are being
+    // set up") are safe to show; only unexpected crashes are hidden.
+    if (process.env.NODE_ENV === 'production' && !err.status) message = 'Something went wrong on our side. Please try again in a moment.';
   }
   if (req.jobId) {
     const job = getJob(req.jobId);
