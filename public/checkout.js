@@ -52,10 +52,9 @@
         '<span><span class="pk-name">' + p.label + '</span>' + (p.note ? '<span class="pk-note">' + p.note + '</span>' : '') + '</span>' +
         '<span class="pk-price">' + money(p.cents) + '</span></label>'
       ).join('') +
-      (topUp ? '' :
-        '<label style="display:block;margin-top:12px;font-size:14px">Email <span class="muted">' +
-        (pricing.emailEnabled ? '(we email your private link here; Square emails your receipt)' : '(Square emails your receipt here. Bookmark your model page: it’s your private link)') + '</span>' +
-        '<input type="email" id="pkEmail" autocomplete="email" required></label>') +
+      '<label style="display:block;margin-top:12px;font-size:14px">Your email <span class="muted">' +
+        (pricing.emailEnabled ? '(required: we email your private link here)' : '(required. Bookmark your model page: it’s your private link)') + '</span>' +
+        '<input type="email" id="pkEmail" autocomplete="email" required placeholder="you@example.com"></label>' +
       '<button class="btn" id="pkGo">Continue to secure payment</button>' +
       '<p class="muted" style="font-size:12px;text-align:center">Prices in USD. You’ll pay on Square’s secure page; we never see your card details. Used generations can’t be refunded (unused packs: within 14 days). By continuing you agree to the <a href="terms.html" target="_blank">Terms</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</p>' +
       '<div id="pkErr"></div></div>';
@@ -66,7 +65,13 @@
     back.querySelector('#pkGo').onclick = async (e) => {
       const btn = e.currentTarget;
       const body = { pack: back.querySelector('input[name=pk]:checked').value, engine, subject };
-      if (topUp) { body.pass = pass; body.pt = pt; } else { body.email = back.querySelector('#pkEmail').value; }
+      if (topUp) { body.pass = pass; body.pt = pt; }
+      body.email = back.querySelector('#pkEmail').value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) {
+        back.querySelector('#pkErr').innerHTML = '<div class="error">Please enter your email address to continue.</div>';
+        back.querySelector('#pkEmail').focus();
+        return;
+      }
       btn.disabled = true;
       try {
         if (prepare) {

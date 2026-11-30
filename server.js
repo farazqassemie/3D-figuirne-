@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
+import dns from 'dns';
 import { createJob, getJob, listJobs, jobDir, update } from './lib/store.js';
 import { startFlow3, runPreview } from './lib/pipeline.js';
 import { previewProviderName, availablePreviewEngines, hi3dBalance, isLocked } from './lib/providers/preview.js';
@@ -269,17 +270,47 @@ app.post('/api/jobs/:id/approve', (req, res) => {
 // Prices and pack sizes for the pages (single source: lib/commerce.js).
 app.get('/api/pricing', (req, res) => res.json({ ...pricing(), emailEnabled: emailConfigured() }));
 
+// A valid email must also have a domain that can receive mail (catches typos
+// like "gmial.com"). Only the domain is looked up, never the address. If the
+// lookup itself fails (DNS hiccup) the email is allowed rather than blocking a sale.
+async function emailDomainOk(email) {
+  const domain = String(email || '').trim().toLowerCase().split('@')[1];
+  if (!domain) return false;
+  const withTimeout = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'ETIMEOUT' })), 4000))]);
+  try {
+    const mx = await withTimeout(dns.promises.resolveMx(domain));
+    if (mx.some((r) => r.exchange && r.exchange !== '.')) return true;
+    if (mx.length) return false; // "null MX": the domain says it accepts no email
+  } catch (err) {
+    if (!['ENOTFOUND', 'ENODATA'].includes(err.code)) return true; // can't tell → don't block
+  }
+  try {
+    await withTimeout(dns.promises.resolve4(domain)); // no MX but a host: mail can still arrive
+    return true;
+  } catch (err) {
+    return !['ENOTFOUND', 'ENODATA'].includes(err.code);
+  }
+}
+async function requireRealEmail(email) {
+  if (!validEmail(email) || !(await emailDomainOk(email))) {
+    const e = new Error('Please check your email address — it doesn’t look like it can receive email.');
+    e.status = 400;
+    throw e;
+  }
+}
+
 // Where the browser goes to pay: Square's hosted checkout page (or, in
 // development, our test page). Prices always come from lib/commerce.js.
 app.post('/api/checkout/pack', limitCheckout, async (req, res, next) => {
   try {
-    const { payment, pass } = startPackCheckout({
+    await requireRealEmail(req.body?.email);
+    const { payment } = startPackCheckout({
       packId: req.body?.pack, email: req.body?.email,
       engine: req.body?.engine, subject: req.body?.subject,
       topUpPassId: req.body?.pass, topUpToken: req.body?.pt,
       draftJobId: req.body?.draftJob, draftToken: req.body?.draftToken,
     });
-    res.json({ payUrl: await checkoutUrl(payment, { buyerEmail: pass.email }) });
+    res.json({ payUrl: await checkoutUrl(payment) });
   } catch (err) { next(err); }
 });
 
@@ -288,8 +319,9 @@ app.post('/api/jobs/:id/print-checkout', limitCheckout, async (req, res, next) =
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
   try {
-    const { payment } = startPrintCheckout(job, { sizeId: req.body?.size, shipping: req.body?.shipping });
-    res.json({ payUrl: await checkoutUrl(payment, { buyerEmail: payment.email || undefined }) });
+    await requireRealEmail(req.body?.email);
+    const { payment } = startPrintCheckout(job, { sizeId: req.body?.size, shipping: req.body?.shipping, email: req.body?.email });
+    res.json({ payUrl: await checkoutUrl(payment) });
   } catch (err) { next(err); }
 });
 

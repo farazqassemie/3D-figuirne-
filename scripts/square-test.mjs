@@ -10,6 +10,7 @@ const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-typ
 const get = (url, h) => fetch(url, { headers: h || {} }).then(j);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ADMIN = { 'x-admin-token': 'localadmin' };
+const nxt0 = () => undefined;
 const qs = (u) => Object.fromEntries(new URL(u, APP).searchParams);
 
 function uploadForm(extra) {
@@ -43,16 +44,21 @@ ok(!JSON.stringify(st.body).includes('fake-local-test-token'), 'status never rev
 // 3. Draft upload, then pack checkout → Square link
 const d = await fetch(APP + '/api/flow3', { method: 'POST', body: uploadForm({ draft: '1' }) }).then(j);
 ok(d.status === 200 && d.body.draft, 'photos saved as unpaid draft', d.body);
-const c1 = await post(APP + '/api/checkout/pack', { pack: 'pack2', email: 'Buyer@Example.com', draftJob: d.body.jobId, draftToken: d.body.token });
+const c1 = await post(APP + '/api/checkout/pack', { pack: 'pack2', email: 'Buyer@Gmail.com', draftJob: d.body.jobId, draftToken: d.body.token });
 ok(c1.status === 200 && c1.body.payUrl.startsWith(SQ + '/checkout/'), 'checkout sends customer to the Square page', c1.body);
 const orderId = c1.body.payUrl.split('/').pop();
 let seen = (await get(SQ + '/test/seen')).body;
 const o1 = seen.orders.find((o) => o.id === orderId);
 ok(o1.total === 499, 'Square order is $4.99 for 2 generations (price set by the server)', o1.total);
-ok(o1.email === undefined && o1.tipping === false, 'email Square rejects → checkout still opens without it, tipping off');
+ok(o1.email === undefined && o1.tipping === false, 'email NOT pre-filled on Square, tipping off');
 ok(/^http:\/\/localhost:3000\/pay\.html\?p=[a-f0-9]{12}&k=[a-f0-9]{32}$/.test(o1.redirect), 'return address is our own site', o1.redirect);
 ok(seen.auth.every((a) => a === 'Bearer fake-local-test-token') && seen.versions.every((v) => v === '2026-11-18'), 'auth + Square-Version headers', seen.versions);
 const pay1 = qs(o1.redirect);
+
+// 3b. Email is required on every checkout, and must be able to receive mail
+ok((await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt0(), pt: '' })).status === 400, 'no email → refused');
+ok((await post(APP + '/api/checkout/pack', { pack: 'pack1', email: 'someone@gmial-typo-not-a-domain.com' })).status === 400, 'email domain that can’t receive mail → refused');
+ok((await post(APP + '/api/checkout/pack', { pack: 'pack1', email: 'someone@example.com' })).status === 400, 'domain that says it takes no email → refused');
 
 // 4. Not paid yet → confirm says not paid; test button is disabled in Square mode
 let cf = await post(`${APP}/api/payments/${pay1.p}/confirm?k=${pay1.k}`);
@@ -76,7 +82,7 @@ pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
 ok(pass.credits === 2, 'still 2 credits (no double fulfilment)', pass.credits);
 
 // 7. Top-up paid via webhook only
-const c2 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt });
+const c2 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt, email: 'buyer@gmail.com' });
 const order2 = c2.body.payUrl.split('/').pop();
 const p2 = (await post(`${SQ}/test/pay/${order2}`)).body;
 ok(p2.hook.status === 200, 'signed webhook accepted', p2.hook);
@@ -84,13 +90,13 @@ pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
 ok(pass.credits === 3, 'webhook alone fulfilled the top-up (3 credits)', pass.credits);
 
 // 8. Tampered amount → not fulfilled, flagged
-const c3 = await post(APP + '/api/checkout/pack', { pack: 'pack3', pass: nxt.pass, pt: nxt.pt });
+const c3 = await post(APP + '/api/checkout/pack', { pack: 'pack3', pass: nxt.pass, pt: nxt.pt, email: 'buyer@gmail.com' });
 const order3 = c3.body.payUrl.split('/').pop();
 await post(`${SQ}/test/pay/${order3}?amount=1`);
 pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
 ok(pass.credits === 3, 'a $0.01 payment for a $6.99 pack is NOT accepted', pass.credits);
 // Payment still pending/not completed (APPROVED) → not fulfilled
-const c4 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt });
+const c4 = await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt.pass, pt: nxt.pt, email: 'buyer@gmail.com' });
 await post(`${SQ}/test/pay/${c4.body.payUrl.split('/').pop()}?status=APPROVED`);
 pass = (await get(`${APP}/api/passes/${nxt.pass}?pt=${nxt.pt}`)).body;
 ok(pass.credits === 3, 'an APPROVED (not completed) payment is not fulfilled yet', pass.credits);
@@ -103,7 +109,7 @@ ok(bad.status === 403, 'webhook with a wrong signature refused', bad);
 for (let i = 0; i < 20 && job.status !== 'preview_ready'; i++) { await sleep(1000); job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body; }
 ok(job.status === 'preview_ready', 'mock model ready', job.status);
 const ship = { name: 'Test Person', line1: '1 Main St', city: 'San Diego', state: 'ca', zip: '92122' };
-const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'cm15', shipping: ship });
+const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'cm15', shipping: ship, email: 'buyer@gmail.com' });
 const orderP = pc.body.payUrl.split('/').pop();
 seen = (await get(SQ + '/test/seen')).body;
 const taxPct = (await get(APP + '/api/pricing')).body.salesTax?.CA || 0;
@@ -130,7 +136,7 @@ ok(s.summary.salesTaxCents === 0, 'refunded print: no sales tax left owing', s.s
 ok(s.summary.problems === 1 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')), 'tampered payment flagged as a problem');
 ok(s.summary.checkoutPacks.started === 4 && s.summary.checkoutPacks.paid === 2, 'conversion: 4 pack checkouts, 2 paid', s.summary.checkoutPacks);
 const row = s.rows.find((r) => r.kind === 'print');
-ok(row.email === 'buyer@example.com' && row.item === '15 cm' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);
+ok(row.email === 'buyer@gmail.com' && row.item === '15 cm' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);
 ok((await get(APP + '/api/admin/sales')).status === 401, 'sales data needs the admin token');
 
 // 13. Rate limit on checkout
