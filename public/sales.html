@@ -81,6 +81,7 @@ async function setup() {
     el.className = 'card setup' + (s.squareEnvironment === 'sandbox' || !s.webhookKeySet ? ' warn' : '');
     el.innerHTML = '<b>Payments: Square</b> · ' + (s.squareEnvironment === 'production' ? 'LIVE (real money)' : 'Sandbox (test cards, no real money)') +
       (s.adminTokenStrong ? '' : '<br><b>Admin token is too short</b> — set ADMIN_TOKEN on Railway to 24+ random characters.') +
+      ' · emails ' + (s.emailEnabled ? 'on ✓' : '<b>off</b> (Resend not set up)') +
       ' · webhook ' + (s.webhookKeySet ? 'signature key set ✓' : '<b>signature key missing</b>') +
       '<br><span class="small">Webhook address to register in Square: ' + esc(s.webhookUrl) + '</span>';
   } else {

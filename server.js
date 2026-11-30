@@ -16,6 +16,7 @@ import {
 import { verifyWebhookSignature, squareConfigured, squareEnvironment, webhookUrl } from './lib/square.js';
 import { securityHeaders, rateLimit } from './lib/security.js';
 import { salesReport } from './lib/sales.js';
+import { emailConfigured } from './lib/email.js';
 
 // Version of the consent wording on the upload page (flow3.html). Bump it
 // whenever that wording, the Terms, or the Privacy Policy change materially, so
@@ -266,7 +267,7 @@ app.post('/api/jobs/:id/approve', (req, res) => {
 
 // ---- Payments -------------------------------------------------------------
 // Prices and pack sizes for the pages (single source: lib/commerce.js).
-app.get('/api/pricing', (req, res) => res.json(pricing()));
+app.get('/api/pricing', (req, res) => res.json({ ...pricing(), emailEnabled: emailConfigured() }));
 
 // Where the browser goes to pay: Square's hosted checkout page (or, in
 // development, our test page). Prices always come from lib/commerce.js.
@@ -394,6 +395,7 @@ app.get('/api/admin/payments-status', requireAdmin, (req, res) => {
     webhookKeySet: !!process.env.SQUARE_WEBHOOK_SIGNATURE_KEY,
     testPaymentsAllowed: testPaymentsAllowed(),
     adminTokenStrong: ADMIN_TOKEN_STRONG,
+    emailEnabled: emailConfigured(),
   });
 });
 
