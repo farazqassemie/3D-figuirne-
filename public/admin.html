@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Timing dashboard</title>
+<title>Orders &amp; models</title>
 <link rel="stylesheet" href="style.css">
 <style>
   body { max-width: 1100px; }
@@ -13,12 +13,19 @@
 </style>
 </head>
 <body>
-<h1>Timing dashboard</h1>
-<p><a id="salesLink" href="sales.html"><b>Sales dashboard →</b></a> <span class="muted">(what customers bought, sizes, prices)</span></p>
-<p class="muted">Every generation call, timed server-side. Default engine: <span id="prov"></span><span id="bal"></span></p>
+<h1>Orders &amp; models</h1>
+<p><a id="salesLink" href="sales.html"><b>Sales dashboard →</b></a> <span class="muted">(money: what customers paid, totals, refunds)</span></p>
+<p class="muted">Every model customers made, with their photos and the 3D file. Default engine: <span id="prov"></span><span id="bal"></span></p>
+<div id="views" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+  <button data-view="made" class="vbtn">1. Tokens used: models made</button>
+  <button data-view="files" class="vbtn">2. 3D files bought</button>
+  <button data-view="prints" class="vbtn">3. Print orders</button>
+  <button data-view="all" class="vbtn">Everything (incl. owner tests)</button>
+</div>
+<p class="muted" id="viewNote" style="font-size:13px"></p>
 <div class="card" style="overflow-x:auto">
   <table id="tbl">
-    <tr><th>Job</th><th>Status</th><th>Engine</th><th>Subject</th><th>Customer</th><th>Print order</th><th>Generation time</th><th>Created</th><th>Photos</th><th>Model file</th><th></th></tr>
+    <tr><th>Job</th><th>Status</th><th>Engine</th><th>Subject</th><th>Customer</th><th>Print order</th><th>3D file</th><th>Generation time</th><th>Created</th><th>Photos</th><th>Model file</th><th></th></tr>
   </table>
 </div>
 <p class="footer-link"><a href="index.html">Back to app</a></p>
@@ -77,6 +84,24 @@ function photosCell(job) {
   }).join('') + '</div></td>';
 }
 
+// Ship-by date: the Terms promise delivery within 28 business days of payment.
+function shipBy(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  let n = 0;
+  while (n < 28) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) n++; }
+  return d.toLocaleDateString();
+}
+
+// Whether the customer bought the 3D file (or got it free with a print), and
+// how many times they downloaded it.
+function fileCell(job) {
+  const dl = job.downloads ? '<br><span class="muted" style="font-size:12px">downloaded ' + job.downloads + '×</span>' : '';
+  if (job.downloadPaid) return '<td><b>$99 paid</b>' + dl + '</td>';
+  if (job.printOrder && job.printOrder.status === 'paid') return '<td>free with print' + dl + '</td>';
+  return '<td class="muted">—</td>';
+}
+
 // Paid print orders show size + ship-to; unpaid checkouts show as pending.
 function printCell(job) {
   const o = job.printOrder;
@@ -84,7 +109,9 @@ function printCell(job) {
   if (o.status === 'refunded') return '<td class="muted">' + esc(o.size) + ' · refunded</td>';
   if (o.status !== 'paid') return '<td class="muted">' + esc(o.size) + ' · awaiting payment</td>';
   const a = o.shipping || {};
-  return '<td><b>' + esc(o.size) + '</b> · $' + (o.cents / 100).toFixed(2) + ' paid<br><span class="muted" style="font-size:12px">' +
+  return '<td><b>' + esc(o.size) + '</b> · $' + (o.cents / 100).toFixed(2) + ' paid' +
+    (o.paidAt ? '<br><span style="font-size:12px">ordered ' + new Date(o.paidAt).toLocaleDateString() + ' · <b>ship by ' + shipBy(o.paidAt) + '</b></span>' : '') +
+    '<br><span class="muted" style="font-size:12px">' +
     [a.name, a.line1, a.line2, [a.city, a.state, a.zip].join(' '), a.phone].filter(Boolean).map(esc).join('<br>') + '</span></td>';
 }
 
@@ -99,7 +126,25 @@ const TOKEN = new URLSearchParams(location.search).get('token') || '';
 const ADMIN = { headers: { 'x-admin-token': TOKEN } };
 document.getElementById('salesLink').href = 'sales.html?token=' + encodeURIComponent(TOKEN);
 
+const VIEWS = {
+  made: { note: 'Every model a customer made with their tokens (newest first).', test: (j) => !!j.passId && j.status !== 'draft' },
+  files: { note: 'Customers who paid $99 for the 3D file, or got it free with a print.', test: (j) => !!j.downloadPaid || (j.printOrder && j.printOrder.status === 'paid') },
+  prints: { note: 'Paid print orders to produce and ship (refunded ones are marked; don’t make those). Shipping is NOT included: send each customer a shipping invoice from Square, and ship once it’s paid. Ship-by = 28 business days (California).', test: (j) => j.printOrder && ['paid', 'refunded'].includes(j.printOrder.status) },
+  all: { note: 'Every job, including your own tests and unpaid drafts.', test: () => true },
+};
+let view = 'made';
+let RETENTION = '';
+fetch('/api/legal').then((r) => r.json()).then((l) => {
+  if (l.retention) RETENTION = ' Customer photos are deleted automatically after ' + l.retention.photos + ' days and models after ' + l.retention.models + ' days after the order (the privacy policy promise). Don’t keep copies of customer photos elsewhere.';
+}).catch(() => {});
+document.querySelectorAll('.vbtn').forEach((b) => {
+  b.style.cssText = 'background:#fff;border:1.5px solid #c8d2cf;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:14px';
+  b.onclick = () => { view = b.dataset.view; load(); };
+});
+
 async function load() {
+  document.querySelectorAll('.vbtn').forEach((b) => { b.style.borderColor = b.dataset.view === view ? '#0f766e' : '#c8d2cf'; b.style.fontWeight = b.dataset.view === view ? '600' : '400'; });
+  document.getElementById('viewNote').textContent = VIEWS[view].note + RETENTION;
   const jobsRes = await fetch('/api/jobs', ADMIN);
   if (jobsRes.status === 401) {
     document.querySelector('.card').innerHTML =
@@ -118,7 +163,11 @@ async function load() {
   }).catch(() => {});
   const tbl = document.getElementById('tbl');
   tbl.querySelectorAll('tr:not(:first-child)').forEach(tr => tr.remove());
-  for (const job of jobs) {
+  const counts = Object.fromEntries(Object.keys(VIEWS).map((k) => [k, jobs.filter(VIEWS[k].test).length]));
+  document.querySelectorAll('.vbtn').forEach((b) => { b.textContent = b.textContent.replace(/ \(\d+\)$/, '') + ' (' + counts[b.dataset.view] + ')'; });
+  const shown = jobs.filter(VIEWS[view].test).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  if (!shown.length) { const tr = document.createElement('tr'); tr.innerHTML = '<td colspan="12" class="muted">Nothing here yet.</td>'; tbl.appendChild(tr); }
+  for (const job of shown) {
     const total = job.timings.reduce((sum, t) => sum + t.ms, 0);
     const tr = document.createElement('tr');
     tr.innerHTML =
@@ -128,8 +177,9 @@ async function load() {
       '<td>' + esc(job.subject || '—') + '</td>' +
       '<td>' + (job.customerEmail ? esc(job.customerEmail) : '<span class="muted">owner test</span>') + '</td>' +
       printCell(job) +
+      fileCell(job) +
       previewCell(job) +
-      '<td class="num">' + new Date(job.createdAt).toLocaleTimeString() + '</td>' +
+      '<td class="num">' + new Date(job.createdAt).toLocaleString() + '</td>' +
       photosCell(job) +
       downloadCell(job) +
       '<td><a href="review.html?job=' + job.id + '&token=' + encodeURIComponent(TOKEN) + '">open</a></td>';

@@ -136,20 +136,21 @@ async function load() {
   const tiles = [
     ['Net revenue', money(s.netCents), s.refundedCents ? money(s.refundedCents) + ' refunded' : 'after refunds'],
     ['Paid orders', s.paidOrders, 'average ' + money(s.averageOrderCents)],
-    ['Generation packs', money(s.packCents), s.checkoutPacks.paid + ' sold · ' + pct(s.checkoutPacks.rate) + ' of checkouts paid'],
+    ['Token packs', money(s.packCents), s.checkoutPacks.paid + ' sold · ' + pct(s.checkoutPacks.rate) + ' of checkouts paid'],
     ['3D prints', money(s.printCents), s.checkoutPrints.paid + ' sold · ' + pct(s.checkoutPrints.rate) + ' of checkouts paid'],
+    ['3D file downloads', money(s.downloadCents || 0), (s.downloadsSold || 0) + ' sold'],
     ['Customers', s.customers, s.repeatCustomers + ' bought more than once'],
-    ['Generations', s.generations.bought + ' sold', s.generations.used + ' used'],
+    ['Tokens', s.generations.bought + ' sold', s.generations.used + ' used'],
     ['Sales tax collected', money(s.salesTaxCents), 'owed to California (not revenue)'],
   ];
   app.innerHTML =
     (d.range.includeTest ? '<div class="card setup warn">Test payments are included — these numbers include fake money.</div>' : '') +
     (s.problems ? '<div class="error">' + s.problems + ' payment(s) need attention (highlighted below).</div>' : '') +
     '<div class="tiles">' + tiles.map(([l, v, sub]) => '<div class="tile"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>').join('') + '</div>' +
-    '<div class="cols">' + table('Generation packs', d.byPack, true) + table('3D print sizes', d.bySize, true) + '</div><div style="height:10px"></div>' +
+    '<div class="cols">' + table('Token packs', d.byPack, true) + table('3D print sizes', d.bySize, true) + '</div><div style="height:10px"></div>' +
     '<div class="cols">' + table('By model option', d.byOption) + table('Prints by US state', d.byState) +
-    (d.daily.length ? '<div class="card"><h2>Revenue by day</h2><table><tr><th>Day</th><th class="r">Packs</th><th class="r">Prints</th></tr>' +
-      d.daily.slice().reverse().map((x) => '<tr><td>' + x.date + '</td><td class="r">' + money(x.packs) + '</td><td class="r">' + money(x.prints) + '</td></tr>').join('') + '</table></div>' : '') +
+    (d.daily.length ? '<div class="card"><h2>Revenue by day</h2><table><tr><th>Day</th><th class="r">Packs</th><th class="r">Prints</th><th class="r">Files</th></tr>' +
+      d.daily.slice().reverse().map((x) => '<tr><td>' + x.date + '</td><td class="r">' + money(x.packs) + '</td><td class="r">' + money(x.prints) + '</td><td class="r">' + money(x.downloads || 0) + '</td></tr>').join('') + '</table></div>' : '') +
     '</div>' +
     '<h2>All orders</h2><div class="card" style="overflow-x:auto;padding:8px"><table>' +
     '<tr><th>Date</th><th>Customer</th><th>Bought</th><th>Size / pack</th><th>Model option</th><th class="r">Price</th><th>Status</th><th>Ship to</th><th></th></tr>' +

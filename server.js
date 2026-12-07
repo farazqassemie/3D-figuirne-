@@ -11,7 +11,7 @@ import { previewProviderName, availablePreviewEngines, hi3dBalance, isLocked } f
 import { retentionDays, deleteJobData, startRetentionSweeper } from './lib/retention.js';
 import {
   validEmail, pricing, paymentProvider, getPass, ownsPass, remaining, useCredit, publicPass,
-  startPackCheckout, startPrintCheckout, getPayment, publicPayment, fulfillPayment, afterPaymentUrl,
+  startPackCheckout, startPrintCheckout, startDownloadCheckout, agreementFrom, downloadUnlocked, getPayment, publicPayment, fulfillPayment, afterPaymentUrl,
   checkoutUrl, confirmWithSquare, handleSquareEvent, testPaymentsAllowed,
 } from './lib/commerce.js';
 import { verifyWebhookSignature, squareConfigured, squareEnvironment, webhookUrl } from './lib/square.js';
@@ -234,9 +234,9 @@ app.post('/api/flow3', limitUploads, withNewJob(3), upload.array('photos', 8), (
   }
   if (!isAdmin(req)) {
     const pass = getPass(req.body?.pass);
-    if (!ownsPass(pass, req.body?.pt)) return reject(402, 'Please buy a generation pack first.');
-    if (remaining(pass) < 1) return reject(402, 'You have no generations left. Buy more to continue.');
-    if (!useCredit(pass.id, req.jobId, 'generation')) return reject(402, 'You have no generations left. Buy more to continue.');
+    if (!ownsPass(pass, req.body?.pt)) return reject(402, 'Please buy a 3D processing token first.');
+    if (remaining(pass) < 1) return reject(402, 'You have no tokens left. Buy more to continue.');
+    if (!useCredit(pass.id, req.jobId, 'generation')) return reject(402, 'You have no tokens left. Buy more to continue.');
     passId = pass.id;
   }
   // Keep a record of the written release: what was agreed to, and when.
@@ -257,7 +257,7 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
   const { token, ...safe } = job; // never echo the token back in the body
-  res.json(safe);
+  res.json({ ...safe, canDownload: downloadUnlocked(job) || isAdmin(req) });
 });
 
 // Orders are placed by paying for a print (see /print-checkout), not by a
@@ -303,9 +303,11 @@ async function requireRealEmail(email) {
 // development, our test page). Prices always come from lib/commerce.js.
 app.post('/api/checkout/pack', limitCheckout, async (req, res, next) => {
   try {
+    const agreement = agreementFrom(req.body, req.get('user-agent'));
     await requireRealEmail(req.body?.email);
     const { payment } = startPackCheckout({
-      packId: req.body?.pack, email: req.body?.email,
+      agreement,
+      packId: req.body?.pack, qty: req.body?.qty, email: req.body?.email,
       engine: req.body?.engine, subject: req.body?.subject,
       topUpPassId: req.body?.pass, topUpToken: req.body?.pt,
       draftJobId: req.body?.draftJob, draftToken: req.body?.draftToken,
@@ -319,10 +321,41 @@ app.post('/api/jobs/:id/print-checkout', limitCheckout, async (req, res, next) =
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
   try {
+    const agreement = agreementFrom(req.body, req.get('user-agent'));
     await requireRealEmail(req.body?.email);
-    const { payment } = startPrintCheckout(job, { sizeId: req.body?.size, shipping: req.body?.shipping, email: req.body?.email });
+    const { payment } = startPrintCheckout(job, { sizeId: req.body?.size, shipping: req.body?.shipping, email: req.body?.email, agreement });
     res.json({ payUrl: await checkoutUrl(payment) });
   } catch (err) { next(err); }
+});
+
+// Buying the full 3D model file ($99; free for anyone who ordered a print).
+app.post('/api/jobs/:id/download-checkout', limitCheckout, async (req, res, next) => {
+  const job = getJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const agreement = agreementFrom(req.body, req.get('user-agent'));
+    await requireRealEmail(req.body?.email);
+    const { payment } = startDownloadCheckout(job, { email: req.body?.email, agreement });
+    res.json({ payUrl: await checkoutUrl(payment) });
+  } catch (err) { next(err); }
+});
+
+// The 3D model file itself, only once it's unlocked (paid, or ordered a print).
+app.get('/api/jobs/:id/download', limitActions, (req, res) => {
+  const job = getJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (job.token && !ownsJob(req, job)) return res.status(403).json({ error: 'Forbidden' });
+  if (!downloadUnlocked(job) && !isAdmin(req)) return res.status(402).json({ error: 'The 3D file is $99. Buy it on your model page.' });
+  const rel = String(job.files?.preview || '').split('?')[0];
+  const m = rel.match(/^\/files\/(uploads\/[a-f0-9]{12}\/[^/]+)$/);
+  if (!m || rel.includes('..')) return res.status(404).json({ error: 'File not found' });
+  const ext = path.extname(m[1]) || '.glb';
+  // Keep a record of customer downloads (proof the file was delivered).
+  if (!isAdmin(req)) update(job.id, { downloads: (job.downloads || 0) + 1, lastDownloadedAt: new Date().toISOString() });
+  res.download(path.resolve('data', m[1]), `my-3d-model-${job.id.slice(0, 6)}${ext}`, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
+  });
 });
 
 // The customer is back from Square's page: ask Square (server to server)
@@ -389,7 +422,7 @@ app.post('/api/jobs/:id/regenerate', limitActions, (req, res) => {
   // Retrying a FAILED run is free (it resumes the run already paid for).
   if (job.status === 'preview_ready' && !isAdmin(req)) {
     if (!job.passId || !useCredit(job.passId, job.id, 'regenerate')) {
-      return res.status(402).json({ error: 'You have no generations left. Buy more to regenerate.', needCredits: true });
+      return res.status(402).json({ error: 'You have no tokens left. Buy more to regenerate.', needCredits: true });
     }
   }
   // A retry after a failure may reuse the already-paid mesh; a regenerate from

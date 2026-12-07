@@ -22,6 +22,13 @@
   .choice-banner .pill { background: #e2f3ef; color: #0f766e; }
   #passBar .left { font-size: 17px; font-weight: 700; }
   #passBar .copy { background: none; border: none; color: #0f766e; text-decoration: underline; cursor: pointer; font-size: 13px; padding: 0; }
+  .tips-back { position: fixed; inset: 0; background: rgba(15, 30, 27, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
+  .tips-box { background: #fff; border-radius: 14px; width: 100%; max-width: 440px; padding: 18px; max-height: 92vh; overflow: auto; }
+  .tips-box h2 { margin: 0 0 6px; font-size: 18px; }
+  .tips-list { margin: 8px 0 0; padding-left: 18px; }
+  .tips-list li { font-size: 14px; margin: 6px 0; }
+  .reminder { background: #fff8ec; border: 1px solid #f3dcb0; border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; }
+  .reminder h2 { font-size: 15px; margin: 0 0 4px; }
 </style>
 </head>
 <body>
@@ -138,6 +145,40 @@ const SLOTS = isPortrait
 // Slot indices of Hi3D's canonical views, in the order Hi3D reads them
 // (front, back, left, right). For Model 2 figurines the slots ARE that order.
 const CANON = [0, 1, 2, 3];
+
+// Photo checklist: shown once as a popup the first time the customer opens a
+// photo slot, and always as a reminder box under the tips.
+const NEED = isPortrait ? 'the 1 photo' : isModel2Figurine ? 'the 4 photos' : 'the 4 to 6 photos';
+const TIPS = [
+  '<b>Eyes open</b> in every photo',
+  '<b>Hold still</b>: no movement or blur in the picture',
+  isPortrait
+    ? '<b>Face the camera</b> straight on, head level, about 3 ft away at eye level'
+    : '<b>Turn on the same spot</b> with the <b>same pose and gesture</b> in every photo',
+  isPortrait ? null : '<b>Same distance</b> (about 8 to 10 ft) and same camera height for every shot',
+  '<b>Even light</b>: no shadows on part of your face (face a window)',
+  '<b>Plain background</b>; take off glasses, hat and watch',
+  '<b>Don’t</b> look down, away, or tilt your head',
+  '<b>JPEG or PNG only</b> (iPhone HEIC isn’t supported)',
+].filter(Boolean);
+const tipsList = '<ul class="tips-list">' + TIPS.map((t) => '<li>' + t + '</li>').join('') + '</ul>';
+document.getElementById('guide').insertAdjacentHTML('afterend',
+  '<div class="reminder"><h2>Reminder before you upload</h2>' +
+  '<p class="muted" style="margin:0;font-size:13.5px">Use your phone to take and prepare your photos first, then select ' + NEED + ' we need.</p>' + tipsList + '</div>');
+
+let tipsSeen = false;
+function showTips(then) {
+  const back = document.createElement('div');
+  back.className = 'tips-back';
+  back.innerHTML = '<div class="tips-box" role="dialog" aria-modal="true" aria-labelledby="tipsTitle">' +
+    '<h2 id="tipsTitle">Before you choose your photos</h2>' +
+    '<p style="margin:0;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need.</p>' +
+    tipsList +
+    '<button class="btn" id="tipsOk">Got it, choose my photos</button></div>';
+  document.body.appendChild(back);
+  back.querySelector('#tipsOk').onclick = () => { tipsSeen = true; back.remove(); then(); };
+  back.addEventListener('click', (e) => { if (e.target === back) { tipsSeen = true; back.remove(); } });
+}
 const files = new Array(SLOTS.length).fill(null);
 const grid = document.getElementById('grid');
 const submit = document.getElementById('submit');
@@ -183,7 +224,13 @@ SLOTS.forEach((s, i) => {
   slot.innerHTML = '<span class="label">' + s.label + '</span>' +
     '<span class="hint">' + s.hint + '</span>' +
     '<input type="file" accept="image/*">';
-  slot.querySelector('input').addEventListener('change', (e) => setFile(i, e.target.files[0]));
+  const input = slot.querySelector('input');
+  input.addEventListener('click', (e) => {
+    if (tipsSeen) return;
+    e.preventDefault();
+    showTips(() => input.click());
+  });
+  input.addEventListener('change', (e) => setFile(i, e.target.files[0]));
   slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag'); });
   slot.addEventListener('dragleave', () => slot.classList.remove('drag'));
   slot.addEventListener('drop', (e) => {
@@ -242,7 +289,7 @@ async function loadPass() {
   credits = p.remaining;
   passBar.hidden = false;
   passBar.innerHTML =
-    '<div class="left">You have ' + p.remaining + ' generation' + (p.remaining === 1 ? '' : 's') + ' left</div>' +
+    '<div class="left">You have ' + p.remaining + ' token' + (p.remaining === 1 ? '' : 's') + ' left</div>' +
     (p.remaining < 1 ? '<span class="muted" style="font-size:13px">You’ll choose more when you click Create. </span>' : '') +
     '<span class="muted" style="font-size:13px">Keep your private link to come back to your models: </span>' +
     '<button class="copy" id="copyLink">copy my link</button>';

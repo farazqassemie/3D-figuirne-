@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>My generations</title>
+<title>My tokens</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>My generations</h1>
+<h1>My tokens &amp; models</h1>
 <div id="app"><div class="spin"></div></div>
 <p class="footer-link"><a href="index.html">Home</a></p>
 
@@ -29,9 +29,9 @@ async function load() {
   rememberPass(PASS, PT);
   app.innerHTML =
     '<div class="card"><div style="font-size:30px;font-weight:700">' + p.remaining + '</div>' +
-    '<div class="muted">generation' + (p.remaining === 1 ? '' : 's') + ' left · ' + p.used + ' used</div>' +
+    '<div class="muted">token' + (p.remaining === 1 ? '' : 's') + ' left · ' + p.used + ' used</div>' +
     (p.remaining > 0 ? '<a class="btn" href="index.html">Make a new model</a>' : '') +
-    '<button class="btn secondary" id="buy">Buy more generations</button>' +
+    '<button class="btn secondary" id="buy">Buy more tokens</button>' +
     '<p class="muted" style="font-size:13px">This page is your private link — bookmark it or <button id="copy" style="background:none;border:none;color:#0f766e;text-decoration:underline;cursor:pointer;padding:0;font-size:13px">copy it</button>. Anyone with the link can see your models.</p></div>' +
     '<h2>My models</h2>' +
     (p.jobs.length

@@ -318,12 +318,10 @@ Before any engine: each photo becomes `<name>_n.jpg`. Upright JPEGs ≤ 9.5 MB a
 
 Prices are set **only** in `lib/commerce.js`:
 ```js
-PACKS = [
-  { id: 'pack1', generations: 1, cents: 299, label: '1 generation' },
-  { id: 'pack2', generations: 2, cents: 499, label: '2 generations' },
-  { id: 'pack3', generations: 3, cents: 699, label: '3 generations', note: 'Try different outfits or different people' },
-];
-PRINT_SIZES = [ { id: 'cm5', label: '5 cm', cents: 5000 }, { id: 'cm10', label: '10 cm', cents: 8000 }, { id: 'cm15', label: '15 cm', cents: 12000 } ];
+PACKS = [ 1 token $2.99 (pack1), 2 tokens $4.99 (pack2), 3 tokens $6.99 (pack3) ];   // "token" = one generation
+CUSTOM_PACK = { id: 'custom', min: 4, max: 20, centsEach: 233 };   // "Choose your own quantity", $2.33/token
+PRINT_SIZES = [ 3in $129, 4in $199, 5in $269, 6in $369, 7in $429, 8in $529 ];   // ids in3..in8 (old cm5/cm10/cm15 orders keep their sizeLabel)
+DOWNLOAD = { cents: 9900 };   // full 3D file; free if the model has a paid print order
 ```
 
 - `paymentProvider()` = `PAYMENTS_PROVIDER` env; if unset, `square` when Square is configured, else `test`.
@@ -332,6 +330,11 @@ PRINT_SIZES = [ { id: 'cm5', label: '5 cm', cents: 5000 }, { id: 'cm10', label: 
 - `confirmWithSquare(p)` / `handleSquareEvent(event)` → `acceptSquarePayment`: Square payment must be COMPLETED, match our Square order id, our location, and the exact amount and currency; mismatches are saved as `payment.problem` and shown in red on the sales page. Stores `square.paymentId`, `receiptUrl`, `receiptNumber`.
 - Refunds are made by the owner **in the Square Dashboard**; the webhook records them (`refunds[]`, `refundedCents`, `refundStatus`). A fully refunded print order is marked `refunded` (don't produce it). Credits from refunded packs are **not** removed automatically.
 - Payment records also snapshot `email`, and for prints `sizeLabel`, `shipping`, `engine`, `subject` (for the sales page and so a paid older checkout keeps its own size/address). A second paid print payment for an already-ordered model is flagged "Duplicate print payment … refund this one".
+- **3D file download ($99, added 2026-12-07):** `POST /api/jobs/:id/download-checkout` (needs job token + real email) → payment kind `download`; when paid, `job.downloadPaid = { paymentId }`. `downloadUnlocked(job)` = paid download not fully refunded, OR a paid print order. The file is served only by `GET /api/jobs/:id/download?t=` (402 if locked). Owner chose "just a paid button": the viewer still loads the full GLB from `/files`, so a tech-savvy user could grab it; the fix would be a lighter preview GLB for the viewer.
+- **All sales final (2026-12-07):** every checkout (pack, 3D file, print) needs `agree: true` from a required checkbox; `agreementFrom()` saves `{ termsVersion: TERMS_VERSION, noRefundPolicy, at, userAgent }` on the payment as proof. Bump `TERMS_VERSION` in lib/commerce.js when the Terms change. Exceptions kept in Terms because the law requires them: order we cancel/can't make, damaged/defective print, can't ship within 28 business days (FTC mail-order rule: offer cancel + refund).
+- Print delivery promise: up to 28 business days from payment. Admin page (`admin.html?token=`) has views: models made, 3D files bought (with download count), print orders (with ship-by date).
+- Customer-facing wording is "tokens" / "3D processing tokens"; internally still `credits` / `generations`.
+- Upload page: the first click on any photo slot shows a one-time photo checklist popup; the same list is always shown as a "Reminder before you upload" box. Guide images use feet (8–10 ft; portrait ~3 ft).
 - `startPackCheckout` creates a pass (needs a valid email) or tops up an existing one (needs pass + token), validates the draft job (must be status `draft` with matching token, else "Your photos expired"), and creates a pending payment.
 - `startPrintCheckout` requires the job to be `preview_ready`/`done` with a model and not already paid; stores `printOrder` with status `awaiting_payment`.
 - `fulfillPayment(id, providerRef)` (**idempotent**): marks paid; for a pack adds credits, sets `paid`, then if there is a draft: uses 1 credit, sets the job to `uploaded` and starts generation; for a print sets the job `done`, `approvedAt`, `printOrder.status = 'paid'`.
@@ -472,7 +475,7 @@ Push to `main` → Railway rebuilds the Docker image and redeploys automatically
 1. ~~Set the business details~~ Done 2026-11-21 (built-in defaults, see §10). Owner confirmed the legal name "Print3d Productions LLC".
 2. **Lawyer review**, top issue: Model 2's provider (Hi3D / Hitem3D, Math Magic) appears to be **Hong Kong/China-based**. Under the US DOJ Data Security Program (28 CFR Part 202), sending biometric data of **1,000 or more US persons within 12 months** to a "country of concern" (China incl. Hong Kong) is restricted. Also review: BIPA (Illinois), Texas CUBI, Washington My Health Data Act, CCPA/CPRA and other state laws, vendor-side retention by the AI providers, whether to add arbitration, a registered DMCA agent, and business insurance.
 3. **Delete test jobs made before the consent update** (jobs without a `consent` record).
-4. **Turn on Square** (§7 owner steps): sandbox keys → test → production keys. Then the owner tells Claude to push the code to GitHub. **Decide shipping cost** (today prices include standard US shipping; checkout charges no separate shipping) and **set `SALES_TAX_CA_PERCENT`** with the rate from an accountant (plus a CA seller's permit) (California sales tax likely applies to physical prints shipped to CA; the Terms say tax is shown at checkout if it applies, but no tax line is added yet) and shipping costs.
+4. **Turn on Square** (§7 owner steps): sandbox keys → test → production keys. Then the owner tells Claude to push the code to GitHub. **Shipping (decided 2026-12-07):** not included in print prices; the owner sends a separate Square invoice for shipping after each order and ships once it's paid. Delivery promise: up to 28 business days for CA, longer for other states and **set `SALES_TAX_CA_PERCENT`** with the rate from an accountant (plus a CA seller's permit) (California sales tax likely applies to physical prints shipped to CA; the Terms say tax is shown at checkout if it applies, but no tax line is added yet) and shipping costs.
 5. **Email sending** (private link + receipts) with an email service; currently only stored.
 6. Update `README.md` and `DEPLOY.md` (they still say payments/consent are out of scope).
 7. Optional: CAPTCHA on checkout if abuse appears; email sending.

@@ -45,31 +45,64 @@
     back.innerHTML =
       '<div class="pk-box" role="dialog" aria-modal="true" aria-labelledby="pkTitle">' +
       '<button class="pk-x" aria-label="Close">×</button>' +
-      '<h2 id="pkTitle">' + (topUp ? 'Buy more generations' : 'Choose your generations') + '</h2>' +
-      '<p class="muted">Each generation makes one 3D model from your photos. Regenerating uses one generation. Downloading your 3D file is included.</p>' +
+      '<h2 id="pkTitle">' + (topUp ? 'Buy more 3D processing tokens' : 'Choose your 3D processing tokens') + '</h2>' +
+      '<p class="muted">Each token makes one 3D model from your photos. Regenerating uses one token.</p>' +
       pricing.packs.map((p, i) =>
         '<label class="pk-opt"><input type="radio" name="pk" value="' + p.id + '"' + (i === 0 ? ' checked' : '') + '>' +
         '<span><span class="pk-name">' + p.label + '</span>' + (p.note ? '<span class="pk-note">' + p.note + '</span>' : '') + '</span>' +
         '<span class="pk-price">' + money(p.cents) + '</span></label>'
       ).join('') +
+      (pricing.customPack
+        ? '<label class="pk-opt"><input type="radio" name="pk" value="' + pricing.customPack.id + '">' +
+          '<span><span class="pk-name">Choose your own quantity</span><span class="pk-note">' + money(pricing.customPack.centsEach) + ' per token, ' + pricing.customPack.min + ' to ' + pricing.customPack.max + '</span>' +
+          '<input type="number" id="pkQty" min="' + pricing.customPack.min + '" max="' + pricing.customPack.max + '" value="' + pricing.customPack.min + '" inputmode="numeric" aria-label="Number of tokens" style="width:70px;margin-top:6px;padding:6px;font-size:16px;border:1.5px solid #c8d2cf;border-radius:8px"></span>' +
+          '<span class="pk-price" id="pkQtyPrice">' + money(pricing.customPack.min * pricing.customPack.centsEach) + '</span></label>'
+        : '') +
       '<label style="display:block;margin-top:12px;font-size:14px">Your email <span class="muted">' +
         (pricing.emailEnabled ? '(required: we email your private link here)' : '(required. Bookmark your model page: it’s your private link)') + '</span>' +
         '<input type="email" id="pkEmail" autocomplete="email" required placeholder="you@example.com"></label>' +
+      '<label class="pk-agree" style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:12px 0 4px;line-height:1.4"><input type="checkbox" id="pkAgree" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#0f766e">' +
+        '<span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>, and I understand <b>all sales are final: tokens are not refundable, used or unused.</b></span></label>' +
       '<button class="btn" id="pkGo">Continue to secure payment</button>' +
-      '<p class="muted" style="font-size:12px;text-align:center">Prices in USD. You’ll pay on Square’s secure page; we never see your card details. Used generations can’t be refunded (unused packs: within 14 days). By continuing you agree to the <a href="terms.html" target="_blank">Terms</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</p>' +
+      '<p class="muted" style="font-size:12px;text-align:center">Prices in USD. You’ll pay on Square’s secure page; we never see your card details.</p>' +
       '<div id="pkErr"></div></div>';
     document.body.appendChild(back);
     const close = () => back.remove();
     back.querySelector('.pk-x').onclick = close;
     back.addEventListener('click', (e) => { if (e.target === back) close(); });
+    const cp = pricing.customPack;
+    const qtyEl = back.querySelector('#pkQty');
+    if (qtyEl) {
+      const upd = () => {
+        const n = Math.round(Number(qtyEl.value));
+        back.querySelector('#pkQtyPrice').textContent = n >= cp.min && n <= cp.max ? money(n * cp.centsEach) : '—';
+      };
+      qtyEl.addEventListener('input', upd);
+      qtyEl.addEventListener('focus', () => { back.querySelector('input[name=pk][value="' + cp.id + '"]').checked = true; });
+    }
     back.querySelector('#pkGo').onclick = async (e) => {
       const btn = e.currentTarget;
       const body = { pack: back.querySelector('input[name=pk]:checked').value, engine, subject };
+      if (cp && body.pack === cp.id) {
+        const n = Number(qtyEl.value);
+        if (!Number.isInteger(n) || n < cp.min || n > cp.max) {
+          back.querySelector('#pkErr').innerHTML = '<div class="error">Please choose between ' + cp.min + ' and ' + cp.max + ' tokens.</div>';
+          qtyEl.focus();
+          return;
+        }
+        body.qty = n;
+      }
       if (topUp) { body.pass = pass; body.pt = pt; }
       body.email = back.querySelector('#pkEmail').value.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) {
         back.querySelector('#pkErr').innerHTML = '<div class="error">Please enter your email address to continue.</div>';
         back.querySelector('#pkEmail').focus();
+        return;
+      }
+      body.agree = back.querySelector('#pkAgree').checked;
+      if (!body.agree) {
+        back.querySelector('#pkErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+        back.querySelector('#pkAgree').focus();
         return;
       }
       btn.disabled = true;

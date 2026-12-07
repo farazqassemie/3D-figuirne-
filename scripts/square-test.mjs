@@ -6,7 +6,9 @@ const IMG = fileURLToPath(new URL('../public/guide-model1.webp', import.meta.url
 let fails = 0;
 const ok = (cond, msg, extra) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg + (extra !== undefined ? '  → ' + JSON.stringify(extra) : '')); if (!cond) fails++; };
 const j = async (r) => ({ status: r.status, body: await r.json().catch(() => ({})), headers: r.headers });
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then(j);
+// Checkouts need the customer's "I agree" tick; tests send it unless they set agree themselves.
+const withAgree = (url, body) => (/checkout/.test(url) && body && body.agree === undefined ? { ...body, agree: true } : body);
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(withAgree(url, body) || {}) }).then(j);
 const get = (url, h) => fetch(url, { headers: h || {} }).then(j);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ADMIN = { 'x-admin-token': 'localadmin' };
@@ -49,11 +51,24 @@ ok(c1.status === 200 && c1.body.payUrl.startsWith(SQ + '/checkout/'), 'checkout 
 const orderId = c1.body.payUrl.split('/').pop();
 let seen = (await get(SQ + '/test/seen')).body;
 const o1 = seen.orders.find((o) => o.id === orderId);
-ok(o1.total === 499, 'Square order is $4.99 for 2 generations (price set by the server)', o1.total);
+ok(o1.total === 499, 'Square order is $4.99 for 2 tokens (price set by the server)', o1.total);
 ok(o1.email === undefined && o1.tipping === false, 'email NOT pre-filled on Square, tipping off');
 ok(/^http:\/\/localhost:3000\/pay\.html\?p=[a-f0-9]{12}&k=[a-f0-9]{32}$/.test(o1.redirect), 'return address is our own site', o1.redirect);
 ok(seen.auth.every((a) => a === 'Bearer fake-local-test-token') && seen.versions.every((v) => v === '2026-11-18'), 'auth + Square-Version headers', seen.versions);
 const pay1 = qs(o1.redirect);
+
+// 3-. No "I agree" tick → no checkout, on every kind of checkout
+ok((await post(APP + '/api/checkout/pack', { pack: 'pack1', email: 'buyer@gmail.com', agree: false })).status === 400, 'pack checkout without agreeing → refused');
+const payRec = JSON.parse(fs.readFileSync(new URL('../data/payments/' + pay1.p + '.json', import.meta.url)));
+ok(payRec.agreement && payRec.agreement.noRefundPolicy === true && payRec.agreement.termsVersion, 'agreement (terms version, no-refund, time) saved on the payment', payRec.agreement);
+
+// 3a. Choose-your-own quantity: $2.33 per token, 4 to 20
+ok((await post(APP + '/api/checkout/pack', { pack: 'custom', qty: 3, email: 'buyer@gmail.com' })).status === 400, 'custom quantity below 4 → refused');
+ok((await post(APP + '/api/checkout/pack', { pack: 'custom', qty: 21, email: 'buyer@gmail.com' })).status === 400, 'custom quantity above 20 → refused');
+ok((await post(APP + '/api/checkout/pack', { pack: 'custom', qty: 4.5, email: 'buyer@gmail.com' })).status === 400, 'custom quantity must be a whole number');
+const cq = await post(APP + '/api/checkout/pack', { pack: 'custom', qty: 5, cents: 1, email: 'buyer@gmail.com' });
+seen = (await get(SQ + '/test/seen')).body;
+ok(seen.orders.find((o) => o.id === cq.body.payUrl.split('/').pop()).total === 1165, 'custom 5 tokens = $11.65 (price set by the server)');
 
 // 3b. Email is required on every checkout, and must be able to receive mail
 ok((await post(APP + '/api/checkout/pack', { pack: 'pack1', pass: nxt0(), pt: '' })).status === 400, 'no email → refused');
@@ -105,22 +120,43 @@ ok(pass.credits === 3, 'an APPROVED (not completed) payment is not fulfilled yet
 const bad = (await post(SQ + '/test/badsig')).body;
 ok(bad.status === 403, 'webhook with a wrong signature refused', bad);
 
-// 10. Print order: wait for mock model, check out 15 cm, pay
+// 10. Print order: wait for mock model, check out 3 inches, pay
 for (let i = 0; i < 20 && job.status !== 'preview_ready'; i++) { await sleep(1000); job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body; }
 ok(job.status === 'preview_ready', 'mock model ready', job.status);
+
+// 9b. 3D file download: $99, locked until paid
+ok(job.canDownload === false, 'download is locked before paying', job.canDownload);
+ok((await get(`${APP}/api/jobs/${nxt.job}/download?t=${nxt.t}`)).status === 402, 'download link refuses an unpaid file');
+ok((await get(`${APP}/api/jobs/${nxt.job}/download`)).status === 403, 'download needs the model link');
+ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, {})).status === 400, 'download checkout needs an email');
+ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com', agree: false })).status === 400, 'download checkout without agreeing → refused');
+const dc = await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com', cents: 1 });
+const orderD = dc.body.payUrl.split('/').pop();
+seen = (await get(SQ + '/test/seen')).body;
+ok(seen.orders.find((o) => o.id === orderD).total === 9900, 'Square order for the 3D file is $99', seen.orders.find((o) => o.id === orderD).total);
+await post(`${SQ}/test/pay/${orderD}`);
+job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(job.canDownload === true, 'paid → download unlocked', job.canDownload);
+const dl = await fetch(`${APP}/api/jobs/${nxt.job}/download?t=${nxt.t}`);
+const dlBytes = (await dl.arrayBuffer()).byteLength;
+job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(job.downloads === 1 && job.lastDownloadedAt, 'download is recorded', job.downloads);
+ok(dl.status === 200 && dlBytes > 0 && /attachment/.test(dl.headers.get('content-disposition') || ''), 'paid download sends the file', { status: dl.status, bytes: dlBytes });
+ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com' })).status === 409, 'can’t pay twice for the same file');
 const ship = { name: 'Test Person', line1: '1 Main St', city: 'San Diego', state: 'ca', zip: '92122' };
-const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'cm15', shipping: ship, email: 'buyer@gmail.com' });
+ok((await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'in3', shipping: ship, email: 'buyer@gmail.com', agree: false })).status === 400, 'print checkout without agreeing → refused');
+const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'in3', shipping: ship, email: 'buyer@gmail.com' });
 const orderP = pc.body.payUrl.split('/').pop();
 seen = (await get(SQ + '/test/seen')).body;
 const taxPct = (await get(APP + '/api/pricing')).body.salesTax?.CA || 0;
-const taxP = Math.round(12000 * taxPct / 100);
-ok(seen.orders.find((o) => o.id === orderP).total === 12000 + taxP, `print order is $120 for 15 cm${taxPct ? ` + ${taxPct}% CA tax` : ''}`, seen.orders.find((o) => o.id === orderP).total);
+const taxP = Math.round(12900 * taxPct / 100);
+ok(seen.orders.find((o) => o.id === orderP).total === 12900 + taxP, `print order is $129 for 3 inches${taxPct ? ` + ${taxPct}% CA tax` : ''}`, seen.orders.find((o) => o.id === orderP).total);
 const pp = (await post(`${SQ}/test/pay/${orderP}`)).body;
 job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
-ok(job.status === 'done' && job.printOrder.status === 'paid' && job.printOrder.size === '15 cm' && job.printOrder.shipping.state === 'CA', 'print order placed: 15 cm, ships to CA', job.printOrder);
+ok(job.status === 'done' && job.printOrder.status === 'paid' && job.printOrder.size === '3 inches' && job.printOrder.shipping.state === 'CA', 'print order placed: 3 inches, ships to CA', job.printOrder);
 
 const sBefore = (await get(APP + '/api/admin/sales', ADMIN)).body;
-ok(sBefore.summary.salesTaxCents === taxP && sBefore.rows.find((r) => r.kind === 'print').cents === 12000, 'sales tax recorded separately from revenue', { tax: sBefore.summary.salesTaxCents });
+ok(sBefore.summary.salesTaxCents === taxP && sBefore.rows.find((r) => r.kind === 'print').cents === 12900, 'sales tax recorded separately from revenue', { tax: sBefore.summary.salesTaxCents });
 // 11. Refund in Square → recorded, print order marked refunded
 const rf = (await post(`${SQ}/test/refund/${pp.paymentId}`)).body;
 ok(rf.hook.status === 200, 'refund webhook accepted');
@@ -129,15 +165,23 @@ ok(job.printOrder.status === 'refunded', 'refunded print order will not be produ
 
 // 12. Sales report
 const s = (await get(APP + '/api/admin/sales', ADMIN)).body;
-ok(s.summary.paidOrders === 3, '3 paid orders (2 packs + 1 print)', s.summary.paidOrders);
-ok(s.summary.grossCents === 499 + 299 + 12000 && s.summary.refundedCents === 12000 && s.summary.netCents === 798, 'revenue: $127.98 gross, $120 refunded, $7.98 net', s.summary);
-ok(s.byPack['2 generations'].count === 1 && s.byPack['1 generation'].count === 1 && s.bySize['15 cm'].count === 1, 'by pack and by size');
+ok(s.summary.paidOrders === 4, '4 paid orders (2 packs + 1 file + 1 print)', s.summary.paidOrders);
+ok(s.summary.downloadCents === 9900 && s.summary.downloadsSold === 1, '3D file sale counted separately', s.summary.downloadCents);
+ok(s.summary.grossCents === 499 + 299 + 9900 + 12900 && s.summary.refundedCents === 12900 && s.summary.netCents === 798 + 9900, 'revenue: $235.98 gross, $129 refunded, $106.98 net', s.summary);
+ok(s.byPack['2 tokens'].count === 1 && s.byPack['1 token'].count === 1 && s.bySize['3 inches'].count === 1 && !s.bySize['3D model file'], 'by pack and by size');
 ok(s.summary.salesTaxCents === 0, 'refunded print: no sales tax left owing', s.summary.salesTaxCents);
 ok(s.summary.problems === 1 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')), 'tampered payment flagged as a problem');
-ok(s.summary.checkoutPacks.started === 4 && s.summary.checkoutPacks.paid === 2, 'conversion: 4 pack checkouts, 2 paid', s.summary.checkoutPacks);
+ok(s.summary.checkoutPacks.started === 5 && s.summary.checkoutPacks.paid === 2, 'conversion: 5 pack checkouts, 2 paid', s.summary.checkoutPacks);
 const row = s.rows.find((r) => r.kind === 'print');
-ok(row.email === 'buyer@gmail.com' && row.item === '15 cm' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);
+ok(row.email === 'buyer@gmail.com' && row.item === '3 inches' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);
 ok((await get(APP + '/api/admin/sales')).status === 401, 'sales data needs the admin token');
+
+// 12b. Emails (fake Resend)
+const mails = (await get('http://localhost:4200/test/sent')).body;
+const subj = (t) => mails.filter((m) => m.subject === t);
+ok(subj('Your 3D model file is ready to download').length === 1 && subj('Your 3D model file is ready to download')[0].to[0] === 'buyer@gmail.com', 'download email sent once to the buyer');
+ok(subj('Your 3D figurine link').some((m) => /Tokens left/.test(m.text)), 'pack email talks about tokens');
+ok(subj('Your figurine order is confirmed').some((m) => /3 inches/.test(m.text) && /28 business days/.test(m.text) && /Invoiced separately/.test(m.text)), 'print confirmation: inch size, 28 business days, shipping invoiced separately');
 
 // 13. Rate limit on checkout
 let last;

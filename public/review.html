@@ -74,7 +74,7 @@ function render(job) {
       downloadBtn(job) +
       '<button class="btn" id="printBtn" onclick="showPrint()">Order a 3D print</button>' +
       '<div id="printBox"></div>' +
-      '<button class="btn ghost" onclick="regenerate()">Regenerate (uses 1 generation)</button>' +
+      '<button class="btn ghost" onclick="regenerate()">Regenerate (uses 1 token)</button>' +
       myLink() +
       timingsTable(job);
   } else if (s === 'done') {
@@ -84,7 +84,7 @@ function render(job) {
       app.innerHTML = '<h1>Order refunded</h1><p class="muted">This print order was cancelled and refunded to your original payment method.</p>' +
         (job.files.preview ? viewer(job.files.preview) + downloadBtn(job) : '') + myLink();
     } else app.innerHTML = '<h1>Order placed 🎉</h1>' +
-      '<p class="muted">Your ' + esc(o.size || '') + ' figurine is now with our artists. We’ll ship it to:</p>' +
+      '<p class="muted">Your ' + esc(o.size || '') + ' figurine is now with our artists. We’ll email you a separate invoice for shipping; your figurine ships once it’s paid. Delivery: up to 28 business days in California, longer for other states. We’ll ship it to:</p>' +
       '<p style="font-size:14px">' + [a.name, a.line1, a.line2, [a.city, a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>') + '</p>' +
       (job.files.preview ? viewer(job.files.preview) + downloadBtn(job) : '') +
       myLink() +
@@ -163,18 +163,63 @@ async function deleteMine() {
 const PASS = params.get('pass'), PT = params.get('pt');
 const money = (c) => '$' + (c / 100).toFixed(2);
 
+function agreeBox(id, what) {
+  return '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:10px 0 4px;line-height:1.4"><input type="checkbox" id="' + id + '" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#0f766e">' +
+    '<span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>, and I understand ' + what + '</span></label>';
+}
+
 function downloadBtn(job) {
   if (!job.files || !job.files.preview) return '';
-  const ext = job.files.preview.split('?')[0].split('.').pop();
-  return '<a class="btn secondary" href="' + esc(withAuth(job.files.preview)) + '" download="my-3d-model-' + job.id.slice(0, 6) + '.' + esc(ext) + '">Download 3D file (included)</a>';
+  if (job.canDownload) {
+    const free = job.printOrder && job.printOrder.status === 'paid';
+    return '<a class="btn secondary" href="' + esc(withAuth('/api/jobs/' + jobId + '/download')) + '">Download 3D file' + (free ? ' (free with your print)' : '') + '</a>';
+  }
+  return '<button class="btn secondary" id="dlBtn" onclick="showDownload()">Download 3D file: $99</button><div id="dlBox"></div>';
+}
+
+function showDownload() {
+  document.getElementById('dlBtn').style.display = 'none';
+  const box = document.getElementById('dlBox');
+  box.innerHTML = '<div class="card"><h2 style="margin-top:0">Buy your 3D model file</h2>' +
+    '<p class="muted" style="font-size:13.5px">The full-quality 3D file of this model (GLB format), yours to keep: $99. Free if you order a 3D print of this model. All sales are final.</p>' +
+    '<label style="display:block;font-size:13.5px;margin:6px 0">Your email (required: we email your download link here)' +
+    '<input id="dlEmail" type="email" autocomplete="email" required placeholder="you@example.com" style="width:100%;padding:10px;font-size:16px;border:1.5px solid #c8d2cf;border-radius:8px;margin-top:3px"></label>' +
+    agreeBox('dlAgree', 'the 3D file is a digital product unlocked right away, so <b>all sales are final: no refunds.</b>') +
+    '<button class="btn" id="dlPay">Continue to secure payment</button>' +
+    '<p class="muted" style="font-size:12px;text-align:center">You’ll pay on Square’s secure page; we never see your card details.</p>' +
+    '<div id="dlErr"></div></div>';
+  document.getElementById('dlPay').onclick = async (e) => {
+    const email = document.getElementById('dlEmail').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      document.getElementById('dlErr').innerHTML = '<div class="error">Please enter your email address to continue.</div>';
+      document.getElementById('dlEmail').focus();
+      return;
+    }
+    if (!document.getElementById('dlAgree').checked) {
+      document.getElementById('dlErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+      return;
+    }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await fetch(withAuth('/api/jobs/' + jobId + '/download-checkout'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, agree: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      document.getElementById('dlErr').innerHTML = '<div class="error">' + esc(data.error || 'Something went wrong') + '</div>';
+      btn.disabled = false;
+      return;
+    }
+    location.href = data.payUrl;
+  };
 }
 
 function myLink() {
-  return PASS ? '<p class="footer-link"><a href="pass.html?pass=' + encodeURIComponent(PASS) + '&pt=' + encodeURIComponent(PT) + '">My generations &amp; models</a></p>' : '';
+  return PASS ? '<p class="footer-link"><a href="pass.html?pass=' + encodeURIComponent(PASS) + '&pt=' + encodeURIComponent(PT) + '">My tokens &amp; models</a></p>' : '';
 }
 
 async function regenerate() {
-  if (!confirm('Regenerate? This makes a brand-new model and uses 1 generation.')) return;
+  if (!confirm('Regenerate? This makes a brand-new model and uses 1 token.')) return;
   const res = await fetch(withAuth('/api/jobs/' + jobId + '/regenerate'), { method: 'POST' });
   const data = await res.json().catch(() => ({}));
   if (res.status === 402 && PASS && window.openPackBox) { openPackBox({ pass: PASS, pt: PT }); return; }
@@ -205,7 +250,8 @@ async function showPrint() {
     f('sZip', 'ZIP', 'inputmode="numeric" autocomplete="postal-code"') + '</div>' +
     f('sPhone', 'Phone (optional, for delivery)', 'type="tel" autocomplete="tel"') +
     f('sEmail', 'Your email (required: for your order confirmation)', 'type="email" autocomplete="email" required placeholder="you@example.com"') +
-    '<p class="muted" style="font-size:12.5px">Each figurine is custom-made: once production starts, the order can’t be cancelled. Price includes standard US shipping.' + (pricing.salesTax && pricing.salesTax.CA ? ' California addresses: plus ' + pricing.salesTax.CA + '% sales tax, shown on the payment page.' : '') + ' Estimated delivery 3–5 weeks. You’ll pay on Square’s secure page; we never see your card details. By continuing you agree to the <a href="terms.html" target="_blank">Terms</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</p>' +
+    '<p class="muted" style="font-size:12.5px"><b>Shipping is not included.</b> After you order, we’ll email you a separate Square invoice for shipping to your address; your figurine ships once it’s paid.' + (pricing.salesTax && pricing.salesTax.CA ? ' California addresses: plus ' + pricing.salesTax.CA + '% sales tax, shown on the payment page.' : '') + ' <b>Delivery: up to 28 business days in California; other states may take longer.</b> You’ll pay on Square’s secure page; we never see your card details.</p>' +
+    agreeBox('pAgree', 'each figurine is custom-made, so <b>all sales are final: no cancellations, returns or refunds</b>, that <b>shipping is charged separately</b> by invoice, and that delivery can take up to 28 business days in California (longer for other states).') +
     '<button class="btn" id="payPrint">Continue to secure payment</button><div id="printErr"></div></div>';
   document.getElementById('payPrint').onclick = async (e) => {
     const v = (id) => document.getElementById(id).value;
@@ -214,10 +260,14 @@ async function showPrint() {
       document.getElementById('sEmail').focus();
       return;
     }
+    if (!document.getElementById('pAgree').checked) {
+      document.getElementById('printErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+      return;
+    }
     e.currentTarget.disabled = true;
     const res = await fetch(withAuth('/api/jobs/' + jobId + '/print-checkout'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ size: document.querySelector('input[name=size]:checked').value, email: v('sEmail').trim(),
+      body: JSON.stringify({ size: document.querySelector('input[name=size]:checked').value, email: v('sEmail').trim(), agree: true,
         shipping: { name: v('sName'), line1: v('sLine1'), line2: v('sLine2'), city: v('sCity'), state: v('sState'), zip: v('sZip'), phone: v('sPhone') } }),
     });
     const data = await res.json().catch(() => ({}));
