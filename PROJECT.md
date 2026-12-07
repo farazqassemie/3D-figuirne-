@@ -2,7 +2,7 @@
 
 > **Purpose of this file.** This is the single, complete description of the project: what it is, every file, every rule, every decision, its full history and how to rebuild it from nothing. It is written so that a person or another AI that has never seen the project can understand it in detail and continue the work.
 >
-> Last updated: 2026-11-21. Last code commit described: `839a2c5`.
+> Last updated: 2026-12-07. Last code commit described: `ef826ac`. **New session? Read §0.5 "Where we left off" first.**
 
 ---
 
@@ -23,6 +23,42 @@
 | Payments | **Square** (hosted checkout + signed webhooks), built 2026-11-21, tested against a fake Square locally. Goes live once the owner adds the Square keys on Railway (sandbox first, then production). Until then the live server refuses checkout instead of giving free test payments. |
 | Sales data | `/sales.html?token=<ADMIN_TOKEN>`: who bought what, which size/pack, price, status, totals, conversion, CSV export |
 | Status | Client testing phase. A custom domain is to be added only after the client approves. |
+
+---
+
+## 0.5 Where we left off (handoff, 2026-12-07)
+
+**Status:** the site is LIVE with real (production) Square payments at https://3d-figuirne-production.up.railway.app. Emails are sent through Resend from @3dhqsd.com. The main contact email is team@3dhqsd.com. Everything is pushed to `main` (Railway auto-deploys from it).
+
+**Starting work on any computer:** `git pull` first. Work on one computer at a time and push when done. You don't need a `.env` file; the live keys are in Railway → Variables. Never read or print secrets.
+
+**Rules the owner set (always follow):**
+- Never start a paid AI generation, a real payment or any test that costs money without the owner's explicit OK. Use the mock test kit instead (§11; run against a copy without `.env`, ports changed to 3100).
+- Ask the owner before every push to `main`, because a push changes the live site.
+- Explain things in plain, simple English and go step by step. The owner is not a programmer.
+- Keep the owner's personal email private. Don't enter cards, passwords or API keys anywhere.
+
+**Current business setup (decided by the owner):**
+- Customer-facing name for credits: "3D processing tokens": 1 = $2.99, 2 = $4.99, 3 = $6.99, or choose your own 4–20 at $2.33 each.
+- Print sizes: 3–8 inches, $129–$529. **Shipping is NOT included.** The owner sends a Square invoice for shipping after each order and ships once it's paid.
+- Delivery: up to 28 business days in California; other states longer (no number set yet).
+- 3D model file download: $99, free with a paid print. The viewer still loads the full file (the owner chose "just a paid button").
+- **All sales final.** No returns or refunds; only the exceptions the law requires are kept in the Terms. Every checkout has a required "I agree" box, saved on the payment (`agreement`, `TERMS_VERSION`).
+- Customers must enter a valid email at every checkout. It is never pre-filled on Square.
+- Upload page: a photo checklist popup that must be fully ticked before choosing photos (including a JPEG/HEIC help box). Guide images use feet.
+- CA sales tax on prints is OFF until `SALES_TAX_CA_PERCENT` is set on Railway.
+- Admin page (`/admin.html?token=…`) has views for models made, 3D files bought and print orders (with ship-by date). Sales page (`/sales.html?token=…`) shows the money.
+
+**Open reminders for the owner (repeat them at the end of answers):**
+1. Lawyer review of the Terms (all sales final, shipping invoices, what happens if a shipping invoice is unpaid) and the Hi3D/BIPA issue in §14.
+2. Pick a delivery time for states outside California.
+3. Accountant: CA sales tax rate and seller's permit (CDTFA), then set `SALES_TAX_CA_PERCENT`; ask whether shipping invoices need sales tax too.
+4. Check that 2-step login is on for the Squarespace account that controls the 3dhqsd.com domain (Kamyar's account).
+5. Deactivate the old Square test payment link `square.link/u/mE4TT9qN` (it has team@ pre-filled).
+6. Custom domain: waiting on the owner's choice (recommended `app.3dhqsd.com`). Steps: Railway custom domain → CNAME in Squarespace DNS → `PUBLIC_BASE_URL` → Square webhook URL.
+7. Confirm `ADMIN_TOKEN` on Railway is 24+ random characters.
+
+**Offered but not done:** a lighter preview model file for the viewer (faster loading, and it would protect the $99 file); a check that a California ZIP code must use state CA (tax).
 
 ---
 
@@ -469,7 +505,7 @@ Push to `main` → Railway rebuilds the Docker image and redeploys automatically
 
 ---
 
-## 14. Open items / to-do (as of 2026-11-21)
+## 14. Open items / to-do (as of 2026-11-21; see §0.5 for the current list)
 
 **Before a real launch**
 1. ~~Set the business details~~ Done 2026-11-21 (built-in defaults, see §10). Owner confirmed the legal name "Print3d Productions LLC".
