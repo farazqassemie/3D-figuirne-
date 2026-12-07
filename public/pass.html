@@ -18,7 +18,7 @@
 const q = new URLSearchParams(location.search);
 const PASS = q.get('pass'), PT = q.get('pt');
 const app = document.getElementById('app');
-const esc = (s) => String(s).replace(/</g, '&lt;');
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const NAME = { figurine: 'Figurine v2.1', 'figurine-v3': 'Figurine v3.0', portrait: 'Portrait' };
 const STATUS = { uploaded: 'Building…', preview_running: 'Building…', preview_ready: 'Ready', preview_failed: 'Failed — open to retry free', done: 'Print ordered', failed: 'Failed', deleted: 'Deleted' };
 

@@ -52,7 +52,16 @@ app.post('/api/webhooks/square', express.raw({ type: '*/*', limit: '256kb' }), a
 });
 
 app.use(express.json({ limit: '64kb' }));
-app.use(express.static('public'));
+// Caching: the 3D viewer library has its version in its name, so it's cached
+// for a year; guide images for a day; pages, styles and scripts are always
+// re-checked (ETag) so a deploy shows up at once.
+app.use(express.static('public', {
+  setHeaders(res, filePath) {
+    if (filePath.includes(`${path.sep}vendor${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    else if (/\.(webp|png|jpe?g|svg|ico)$/i.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=86400');
+    else res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
 
 // Admin surfaces (job list, sales, vendor balance) expose every job + customer
 // details, so they are gated behind a shared secret. Set ADMIN_TOKEN, then open
@@ -414,6 +423,7 @@ app.get('/api/passes/:id', (req, res) => {
   res.json(publicPass(pass));
 });
 
+const MAX_FREE_RETRIES = Number(process.env.MAX_FREE_RETRIES) || 2;
 app.post('/api/jobs/:id/regenerate', limitActions, (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found' });
@@ -440,6 +450,19 @@ app.post('/api/jobs/:id/regenerate', limitActions, (req, res) => {
     if (!job.passId || !useCredit(job.passId, job.id, 'regenerate')) {
       return res.status(402).json({ error: 'You have no tokens left. Buy more to regenerate.', needCredits: true });
     }
+  }
+  // Free retries of a FAILED run are capped per job, so a stuck job can't be
+  // retried forever against the paid AI provider. After that, a person helps.
+  if (job.status === 'preview_failed' && job.failReason === 'photos' && !isAdmin(req)) {
+    return res.status(409).json({ error: 'Your photos couldn’t be used, so there’s nothing to retry. Please start over with new photos (this uses 1 token).', newPhotos: true });
+  }
+  if (job.status === 'preview_failed' && !isAdmin(req)) {
+    const used = Number(job.freeRetries) || 0;
+    if (used >= MAX_FREE_RETRIES) {
+      const contact = (process.env.LEGAL_CONTACT_EMAIL || 'team@3dhqsd.com').trim();
+      return res.status(429).json({ error: `We couldn’t finish this model after ${MAX_FREE_RETRIES} tries. Please email ${contact} with your link and we’ll sort it out.` });
+    }
+    update(job.id, { freeRetries: used + 1 });
   }
   // A retry after a failure may reuse the already-paid mesh; a regenerate from
   // preview_ready means the customer wants a different result.

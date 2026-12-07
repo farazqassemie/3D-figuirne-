@@ -29,7 +29,7 @@ const app = document.getElementById('app');
 let lastStatus = null;
 let stageStart = Date.now();
 
-function esc(s) { return String(s).replace(/</g, '&lt;'); }
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // Never show vendor ids to the customer — map to the model name.
 function modelName(id) {
@@ -77,8 +77,28 @@ function render(job) {
       'Please don’t close this page. Your model will appear here when it’s ready. ' +
       'We’ll also email you a link to your 3D model as soon as it’s ready.</div>');
   } else if (s === 'preview_failed') {
-    app.innerHTML = '<div class="error">Generation failed: ' + esc(job.error) + '</div>' +
-      '<button class="btn" onclick="act(\'regenerate\')">Try again</button>';
+    // Photo problems are the customer's to fix (new photos, 1 token). Anything
+    // else failed on our side: free retries (the server caps them). The raw
+    // technical error is shown only to the owner (admin link).
+    const adminErr = params.get('token') ? '<p class="muted" style="font-size:12px">Owner view: ' + esc(job.error) + '</p>' : '';
+    if (job.failReason === 'photos') {
+      const again = 'flow3.html?engine=' + encodeURIComponent(job.engine || 'model2') +
+        (job.subject ? '&subject=' + encodeURIComponent(job.subject) : '') +
+        (PASS ? '&pass=' + encodeURIComponent(PASS) + '&pt=' + encodeURIComponent(PT) : '');
+      app.innerHTML = '<div class="card"><h2 style="margin-top:0">We couldn’t use your photos</h2>' +
+        '<p class="muted">' + esc(job.error) + '</p>' +
+        '<p class="muted" style="font-size:13px">Starting over with new photos uses 1 token.</p>' +
+        '<a class="btn" href="' + esc(again) + '">Start over with new photos</a>' + adminErr + '</div>';
+    } else {
+      const left = Math.max(0, 2 - (Number(job.freeRetries) || 0));
+      app.innerHTML = '<div class="card"><h2 style="margin-top:0">Something went wrong on our side</h2>' +
+        '<p class="muted">Your 3D model didn’t finish. This isn’t your fault, and your photos are fine.</p>' +
+        (left > 0 || params.get('token')
+          ? '<button class="btn" onclick="act(\'regenerate\')">Try again for free</button>' +
+            '<p class="muted" style="font-size:12.5px;text-align:center">' + left + ' free ' + (left === 1 ? 'try' : 'tries') + ' left. No token is used.</p>'
+          : '<p>Please email <a href="mailto:team@3dhqsd.com">team@3dhqsd.com</a> with this page’s link and we’ll sort it out.</p>') +
+        adminErr + '</div>';
+    }
   } else if (s === 'preview_ready') {
     app.innerHTML = '<h1>Your 3D model is ready</h1><p class="muted">Drag to spin. This is your AI-generated model — our artists refine every detail by hand when you order a print.</p>' +
       viewer(job.files.preview) +

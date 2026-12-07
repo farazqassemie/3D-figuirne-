@@ -48,6 +48,7 @@
   .consent label { padding: 10px 0; margin: 0; border-bottom: 1px solid #edf1ef; font-size: 14px; line-height: 1.45; }
   .consent label:last-child { border-bottom: none; }
   .consent input { width: 20px; height: 20px; margin-top: 1px; }
+  @media (max-width: 380px) { .grid8.four { grid-template-columns: repeat(2, 1fr) !important; } .grid8.four .slot { aspect-ratio: 1; } }
   .ready-ticks .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; margin: 0; padding: 9px 0; border-bottom: 1px solid #edf1ef; cursor: pointer; line-height: 1.4; }
   .ready-ticks .tick input { width: 20px; height: 20px; flex: none; margin-top: 0; accent-color: #0f766e; }
   .ready-ticks .heic .tick { border: none; padding: 0; }
@@ -227,7 +228,16 @@ let tipsSeen = false;
 // ---- Steps: 1 get ready (tick every tip) → 2 photos → 3 permission + create ----
 const STEP_NAMES = ['Get ready', 'Photos', 'Permission', 'Create'];
 const SECTIONS = ['stepReady', 'stepPhotos', 'stepConsent'];
-function showStep(n) {
+let currentStep = 0;
+history.replaceState({ step: 0 }, '');
+window.addEventListener('popstate', (e) => {
+  const n = e.state && Number.isInteger(e.state.step) ? e.state.step : 0;
+  if (n > 0 && !tipsSeen) return showStep(0, true);
+  showStep(n, true);
+});
+function showStep(n, fromHistory) {
+  if (!fromHistory && n > currentStep) history.pushState({ step: n }, '');
+  currentStep = n;
   SECTIONS.forEach((id, i) => { document.getElementById(id).hidden = i !== n; });
   document.getElementById('stepLbl').textContent = 'Step ' + (n + 1) + ' of 4 · ' + STEP_NAMES[n];
   document.querySelectorAll('.stepbar .bars span').forEach((b, i) => b.classList.toggle('on', i <= n));
@@ -247,8 +257,8 @@ function showStep(n) {
   };
   boxes.forEach((b) => b.addEventListener('change', upd));
   go.onclick = () => { if (go.disabled) return; tipsSeen = true; showStep(1); };
-  document.getElementById('backReady').onclick = () => showStep(0);
-  document.getElementById('backPhotos').onclick = () => showStep(1);
+  document.getElementById('backReady').onclick = () => history.back();
+  document.getElementById('backPhotos').onclick = () => history.back();
 }
 function showTips(then) {
   const back = document.createElement('div');
@@ -284,6 +294,7 @@ const slots = [];
 // rows of 3, and the single portrait slot stays half width.
 grid.classList.add('compact');
 grid.style.gridTemplateColumns = 'repeat(' + (SLOTS.length === 6 ? 3 : SLOTS.length === 1 ? 2 : 4) + ', 1fr)';
+if (SLOTS.length === 4) grid.classList.add('four');
 
 function setFile(i, f) {
   if (!f || !f.type.startsWith('image/')) return;
