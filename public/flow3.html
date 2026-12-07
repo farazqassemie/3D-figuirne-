@@ -14,6 +14,10 @@
   .guide .avoid b { color: #b42318; }
   .slot .hint { position: relative; z-index: 1; display: block; font-size: 10.5px; color: #5d6e6a; margin-top: 2px; background: rgba(255,255,255,0.85); padding: 1px 6px; border-radius: 5px; }
   .slot.filled .hint, .slot.filled .label { opacity: 0; }
+  /* Faded example pose behind each empty photo box (cropped from the guide images). */
+  .slot img.pose { opacity: 0.3; filter: grayscale(0.3); pointer-events: none; object-fit: contain; object-position: center top; padding: 4px 4px 34px; }
+  .slot.filled img.pose { display: none; }
+  .slot.has-pose { justify-content: flex-end; padding-bottom: 6px; }
   .grid8.compact { gap: 8px; }
   .grid8.compact .slot { font-size: 12px; padding: 4px; text-align: center; }
   .grid8.compact .slot .label { padding: 1px 6px; }
@@ -48,10 +52,15 @@
   .consent label { padding: 10px 0; margin: 0; border-bottom: 1px solid #edf1ef; font-size: 14px; line-height: 1.45; }
   .consent label:last-child { border-bottom: none; }
   .consent input { width: 20px; height: 20px; margin-top: 1px; }
-  @media (max-width: 380px) { .grid8.four { grid-template-columns: repeat(2, 1fr) !important; } .grid8.four .slot { aspect-ratio: 1; } }
+  @media (max-width: 480px) { .grid8.four { grid-template-columns: repeat(2, 1fr) !important; } .grid8.four .slot { aspect-ratio: 1; } }
   .ready-ticks .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; margin: 0; padding: 9px 0; border-bottom: 1px solid #edf1ef; cursor: pointer; line-height: 1.4; }
   .ready-ticks .tick input { width: 20px; height: 20px; flex: none; margin-top: 0; accent-color: #0f766e; }
   .ready-ticks .heic .tick { border: none; padding: 0; }
+  .ready-list { list-style: none; margin: 4px 0 0; padding: 0; }
+  .ready-list li { position: relative; padding: 8px 0 8px 18px; border-bottom: 1px solid #edf1ef; font-size: 14.5px; line-height: 1.4; }
+  .ready-list li:last-child { border-bottom: none; }
+  .ready-list li::before { content: ''; position: absolute; left: 3px; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: #0f766e; }
+  .ready-ticks .tick.understood { border: 2px solid #0f766e; background: #f0f8f6; border-radius: 12px; padding: 12px; margin: 4px 0 10px; font-size: 15.5px; }
   .guide { border-radius: 14px; }
   .reminder { margin: 14px 0 6px; }
 </style>
@@ -173,33 +182,33 @@ document.getElementById('guideImg').src = isPortrait
 // Portrait = a SINGLE front photo (best facial detail). Model 1 uses the full
 // 6-angle set. All slots share the same framing/scale.
 const SLOTS = isPortrait
-  ? [{ label: 'Front photo', hint: 'face the camera · head & shoulders' }]
+  ? [{ label: 'Front photo', hint: 'face the camera · head & shoulders', pose: 'portrait' }]
   : isModel2Figurine
   ? [
-      { label: 'Front',      hint: 'look at camera' },
-      { label: 'Back',       hint: 'face away' },
+      { label: 'Front',      hint: 'look at camera', pose: 'front' },
+      { label: 'Back',       hint: 'face away', pose: 'back' },
       // Hi3D's docs don't define "left" as subject-left or camera-left. The slots
       // follow the example board above (Left side = facing the RIGHT edge of the
       // photo), so every customer shoots it the same way. If a swap test shows
       // Hi3D means the opposite, swap these two slots' positions in CANON order.
-      { label: 'Left side 90°',  hint: 'face the right edge' },
-      { label: 'Right side 90°', hint: 'face the left edge' },
+      { label: 'Left side 90°',  hint: 'face the right edge', pose: 'left' },
+      { label: 'Right side 90°', hint: 'face the left edge', pose: 'right' },
     ]
   : [
-      { label: 'Front',        hint: 'look at camera' },
+      { label: 'Front',        hint: 'look at camera', pose: 'front' },
       { label: 'Front-left',   hint: 'turn 45°, eyes to camera' },
-      { label: 'Left side',    hint: 'full profile' },
+      { label: 'Left side',    hint: 'full profile', pose: 'left' },
       { label: 'Front-right',  hint: 'turn 45°, eyes to camera' },
-      { label: 'Right side',   hint: 'full profile' },
-      { label: 'Back of head', hint: 'face away' },
+      { label: 'Right side',   hint: 'full profile', pose: 'right' },
+      { label: 'Back of head', hint: 'face away', pose: 'back' },
     ];
 // Slot indices of Hi3D's canonical views, in the order Hi3D reads them
 // (front, back, left, right). For Model 2 figurines the slots ARE that order.
 const CANON = [0, 1, 2, 3];
 
 // Photo checklist: a popup the first time the customer opens a photo slot.
-// Every step has a tick box; the photo picker opens only once all are ticked.
-// The same list is always shown on the page as a reminder.
+// The steps are bullet points with one "Understood" tick; the photo picker
+// opens only once it is ticked. The same list is shown on the page as a reminder.
 const NEED = isPortrait ? 'the 1 photo' : isModel2Figurine ? 'the 4 photos' : 'the 4 to 6 photos';
 const TIPS = [
   '<b>Eyes open</b> in every photo',
@@ -217,6 +226,12 @@ const HEIC_HELP =
   '<br><b>iPhone:</b> Settings → Camera → Formats → choose <b>Most Compatible</b>, then take your photos.' +
   '<br><b>Android:</b> in the Camera app settings, turn <b>off</b> “HEIF” / “High efficiency pictures”.';
 const heicBox = (inner) => '<div class="heic">' + inner + '</div>';
+// Bullet list of the steps + the photo-format box + one "Understood" tick.
+function tipsHtml() {
+  return '<ul class="ready-list">' + TIPS.map((t) => '<li>' + t + '</li>').join('') + '</ul>' +
+    heicBox(HEIC_HELP) +
+    '<label class="tick understood"><input type="checkbox"><span><b>Understood</b>: I’ve read the steps above</span></label>';
+}
 const tipsList = '<ul class="tips-list">' + TIPS.map((t) => '<li>' + t + '</li>').join('') + '</ul>';
 document.getElementById('heicTip').innerHTML = heicBox(HEIC_HELP) +
   '<details class="reminder"><summary>Reminder before you upload</summary><div class="inner">' +
@@ -229,8 +244,50 @@ let tipsSeen = false;
 const STEP_NAMES = ['Get ready', 'Photos', 'Permission', 'Create'];
 const SECTIONS = ['stepReady', 'stepPhotos', 'stepConsent'];
 let currentStep = 0;
+// ---- Back button after "Create my 3D model" ----
+// After a model is submitted we remember its page for this tab. If the customer
+// comes back here with the browser's Back button, show "already being made"
+// instead of the form, so they can't send the same photos again by mistake.
+const DONE_KEY = 'figurineLastSubmit';
+let submittedLock = false;
+function showAlreadySubmitted(url) {
+  submittedLock = true;
+  SECTIONS.forEach((id) => { document.getElementById(id).hidden = true; });
+  document.querySelector('.stepbar').hidden = true;
+  const box = document.getElementById('lockMsg');
+  box.textContent = '';
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.textAlign = 'center';
+  const h = document.createElement('h2');
+  h.textContent = 'Your model is already being made';
+  const p = document.createElement('p');
+  p.className = 'muted';
+  p.textContent = 'Your photos were sent. You don’t need to send them again.';
+  const see = document.createElement('a');
+  see.className = 'btn';
+  see.href = url;
+  see.textContent = 'See my model';
+  const again = document.createElement('a');
+  again.href = location.pathname + location.search;
+  again.textContent = 'Make a different model';
+  again.style.cssText = 'display:inline-block;margin-top:14px;font-size:14px';
+  again.onclick = () => { try { sessionStorage.removeItem(DONE_KEY); } catch (_) {} };
+  card.append(h, p, see, document.createElement('br'), again);
+  box.appendChild(card);
+  window.scrollTo(0, 0);
+}
+function lastSubmitted() { try { return sessionStorage.getItem(DONE_KEY); } catch (_) { return null; } }
+if (history.state === null) {
+  // Fresh visit (not Back/Forward): start clean.
+  try { sessionStorage.removeItem(DONE_KEY); } catch (_) {}
+} else if (lastSubmitted()) {
+  showAlreadySubmitted(lastSubmitted());
+}
+window.addEventListener('pageshow', (e) => { if (e.persisted && lastSubmitted()) showAlreadySubmitted(lastSubmitted()); });
 history.replaceState({ step: 0 }, '');
 window.addEventListener('popstate', (e) => {
+  if (submittedLock) return;
   const n = e.state && Number.isInteger(e.state.step) ? e.state.step : 0;
   if (n > 0 && !tipsSeen) return showStep(0, true);
   showStep(n, true);
@@ -244,18 +301,18 @@ function showStep(n, fromHistory) {
   window.scrollTo(0, 0);
 }
 {
-  const tickHtml = (html, i) => '<label class="tick"><input type="checkbox" data-tip="' + i + '"><span>' + html + '</span></label>';
-  document.getElementById('readyIntro').textContent = 'Tick each step to confirm you’ve followed it.';
-  const holder = document.getElementById('readyTicks');
-  holder.innerHTML = TIPS.map(tickHtml).join('') + heicBox(tickHtml(HEIC_HELP, TIPS.length));
-  const boxes = [...holder.querySelectorAll('input[type=checkbox]')];
+  // The steps are plain bullet points; one "Understood" tick at the end is
+  // the only thing needed to continue (it draws attention to the list above).
+  document.getElementById('readyIntro').textContent = 'Please read each step before you take your photos.';
+  document.getElementById('readyTicks').innerHTML = tipsHtml();
+  const box = document.querySelector('#readyTicks input[type=checkbox]');
   const go = document.getElementById('readyGo');
   const upd = () => {
-    const all = boxes.every((b) => b.checked);
-    go.disabled = !all;
-    go.textContent = all ? 'I have my photos, continue' : 'Tick all the steps above to continue';
+    go.disabled = !box.checked;
+    go.textContent = box.checked ? 'I have my photos, continue' : 'Tick “Understood” to continue';
   };
-  boxes.forEach((b) => b.addEventListener('change', upd));
+  box.addEventListener('change', upd);
+  upd();
   go.onclick = () => { if (go.disabled) return; tipsSeen = true; showStep(1); };
   document.getElementById('backReady').onclick = () => history.back();
   document.getElementById('backPhotos').onclick = () => history.back();
@@ -266,17 +323,16 @@ function showTips(then) {
   const tick = (html, i) => '<label class="tick"><input type="checkbox" data-tip="' + i + '"><span>' + html + '</span></label>';
   back.innerHTML = '<div class="tips-box" role="dialog" aria-modal="true" aria-labelledby="tipsTitle">' +
     '<h2 id="tipsTitle">Important: how to get the best result</h2>' +
-    '<p style="margin:0 0 6px;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need. Please tick each step to confirm you’ve followed it.</p>' +
-    TIPS.map(tick).join('') +
-    heicBox(tick(HEIC_HELP, TIPS.length)) +
-    '<button class="btn" id="tipsOk" disabled>Tick all the steps above to continue</button></div>';
+    '<p style="margin:0 0 6px;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need. Please read each step.</p>' +
+    '<div class="ready-ticks" style="padding:0">' + tipsHtml() + '</div>' +
+    '<button class="btn" id="tipsOk" disabled>Tick “Understood” to continue</button></div>';
   document.body.appendChild(back);
   const boxes = [...back.querySelectorAll('input[type=checkbox]')];
   const ok = back.querySelector('#tipsOk');
   const upd = () => {
     const all = boxes.every((b) => b.checked);
     ok.disabled = !all;
-    ok.textContent = all ? 'Got it, choose my photos' : 'Tick all the steps above to continue';
+    ok.textContent = all ? 'Got it, choose my photos' : 'Tick “Understood” to continue';
   };
   boxes.forEach((b) => b.addEventListener('change', upd));
   ok.onclick = () => { if (ok.disabled) return; tipsSeen = true; back.remove(); then(); };
@@ -301,7 +357,8 @@ function setFile(i, f) {
   files[i] = f;
   const slot = slots[i];
   slot.classList.add('filled');
-  const img = slot.querySelector('img') || slot.insertBefore(document.createElement('img'), slot.firstChild);
+  let img = slot.querySelector('img.photo');
+  if (!img) { img = document.createElement('img'); img.className = 'photo'; img.alt = ''; slot.insertBefore(img, slot.firstChild); }
   img.src = URL.createObjectURL(f);
   updateSubmit();
 }
@@ -324,14 +381,16 @@ function updateSubmit() {
   const pg = document.getElementById('photosGo');
   const have = files.filter(Boolean).length;
   pg.disabled = !photosOk;
-  pg.textContent = photosOk ? 'Continue' : have + ' of ' + (isPortrait ? 1 : engine === 'model2' ? 4 : '4–6') + ' photos added';
+  pg.textContent = photosOk ? 'Continue' : have + ' of ' + (isPortrait ? '1 photo' : engine === 'model2' ? '4 photos' : '4–6 photos') + ' added';
 }
 document.getElementById('photosGo').onclick = () => { if (!document.getElementById('photosGo').disabled) showStep(2); };
 
 SLOTS.forEach((s, i) => {
   const slot = document.createElement('label');
   slot.className = 'slot';
-  slot.innerHTML = '<span class="label">' + s.label + '</span>' +
+  if (s.pose) slot.classList.add('has-pose');
+  slot.innerHTML = (s.pose ? '<img class="pose" src="pose-' + s.pose + '.webp" alt="" aria-hidden="true">' : '') +
+    '<span class="label">' + s.label + '</span>' +
     '<span class="hint">' + s.hint + '</span>' +
     '<input type="file" accept="image/*">';
   const input = slot.querySelector('input');
@@ -487,8 +546,10 @@ submit.addEventListener('click', async () => {
     const { res, data } = await upload(PASS && !ADMIN_TOKEN ? { pass: PASS, pt: PT } : {});
     if (res.status === 402) { credits = 0; return askToPay(); }
     if (!res.ok) throw new Error(data.error || 'Upload failed (' + res.status + ')');
-    location.href = 'review.html?job=' + data.jobId + (data.token ? '&t=' + data.token : '') +
+    const next = 'review.html?job=' + data.jobId + (data.token ? '&t=' + data.token : '') +
       (PASS && !ADMIN_TOKEN ? '&pass=' + PASS + '&pt=' + PT : '') + (ADMIN_TOKEN ? '&token=' + encodeURIComponent(ADMIN_TOKEN) : '');
+    try { sessionStorage.setItem(DONE_KEY, next); } catch (_) {}
+    location.replace(next); // Back from the waiting page skips the upload form
   } catch (err) {
     status.innerHTML = '<div class="error">' + err.message + '</div>';
     updateSubmit();

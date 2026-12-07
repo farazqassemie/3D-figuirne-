@@ -29,6 +29,16 @@
     .pk-opt .pk-note { display: block; font-size: 12.5px; color: #5d6e6a; }
     .pk-opt .pk-price { margin-left: auto; font-weight: 700; font-size: 17px; }
     .pk-box input[type=email] { width: 100%; padding: 12px; font-size: 16px; border: 1.5px solid #c8d2cf; border-radius: 12px; margin-top: 4px; }
+    /* Busy button: a light band sweeps across while the dots pulse one by one. */
+    .btn.pk-busy, .btn.pk-busy:disabled { opacity: 1; position: relative; overflow: hidden; cursor: progress; }
+    .btn.pk-busy::after { content: ''; position: absolute; top: 0; bottom: 0; left: -45%; width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); animation: pkSweep 1.3s ease-in-out infinite; }
+    .pk-dots span { display: inline-block; opacity: .2; animation: pkDot 1.2s infinite; }
+    .pk-dots span:nth-child(2) { animation-delay: .2s; }
+    .pk-dots span:nth-child(3) { animation-delay: .4s; }
+    @keyframes pkSweep { to { left: 100%; } }
+    @keyframes pkDot { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .btn.pk-busy::after { animation: none; } .pk-dots span { animation-duration: 2.4s; } }
     .pk-box .pk-x { float: right; background: none; border: none; font-size: 22px; line-height: 1; cursor: pointer; color: #5d6e6a; }
   `;
   document.head.appendChild(css);
@@ -106,17 +116,28 @@
         return;
       }
       btn.disabled = true;
+      const busy = (text) => {
+        btn.classList.add('pk-busy');
+        btn.textContent = text;
+        const dots = document.createElement('span');
+        dots.className = 'pk-dots';
+        dots.setAttribute('aria-hidden', 'true');
+        for (let k = 0; k < 3; k++) { const d = document.createElement('span'); d.textContent = '.'; dots.appendChild(d); }
+        btn.appendChild(dots);
+      };
       try {
         if (prepare) {
-          btn.textContent = 'Saving your photos…';
+          busy('Saving your photos');
           Object.assign(body, await prepare());
         }
+        busy('Opening secure payment');
         const res = await fetch('/api/checkout/pack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Something went wrong (' + res.status + ')');
         location.href = data.payUrl;
       } catch (err) {
         back.querySelector('#pkErr').innerHTML = '<div class="error">' + String(err.message).replace(/</g, '&lt;') + '</div>';
+        btn.classList.remove('pk-busy');
         btn.textContent = '🔒 Continue to secure payment';
         btn.disabled = false;
       }
