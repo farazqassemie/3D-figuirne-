@@ -2,7 +2,7 @@
 
 > **Purpose of this file.** This is the single, complete description of the project: what it is, every file, every rule, every decision, its full history and how to rebuild it from nothing. It is written so that a person or another AI that has never seen the project can understand it in detail and continue the work.
 >
-> Last updated: 2026-12-07. Last code commit described: `ef826ac`. **New session? Read §0.5 "Where we left off" first.**
+> Last updated: 2026-12-07. Last code commit described: `8436ddd`. **New session? Read §0.5 "Where we left off" first.**
 
 ---
 
@@ -45,7 +45,11 @@
 - 3D model file download: $99, free with a paid print. The viewer still loads the full file (the owner chose "just a paid button").
 - **All sales final.** No returns or refunds; only the exceptions the law requires are kept in the Terms. Every checkout has a required "I agree" box, saved on the payment (`agreement`, `TERMS_VERSION`).
 - Customers must enter a valid email at every checkout. It is never pre-filled on Square.
-- Upload page: a photo checklist popup that must be fully ticked before choosing photos (including a JPEG/HEIC help box). Guide images use feet.
+- **Customer UI (redesigned 2026-12-07, commit `3c19140`):** home page offers "Full figurine" (uses Model 2 v3.0, falling back to v2.1 then Model 1 if locked) and "Portrait bust", one start button, prices read from `/api/pricing`, trust lines. No engine/version names, no "Locked" buttons and no admin link are shown to customers. A shared header ("Figurine Studio" + "My models") is added by `legal.js` on customer pages. Upload page (`flow3.html`) is 4 steps with a step bar: 1 Get ready (owner's guide image + tick-box checklist incl. distance and HEIC help; must tick all), 2 Photos (2×2 boxes on phones under 380px; collapsible "Reminder before you upload"), 3 Permission (the 4 consent boxes, wording unchanged), 4 Create (tokens box). The phone back button moves between steps. Waiting screen: timer, honest progress list, "This can take 10–12 minutes… we'll also email you". Model-ready page: sizes as tap boxes under the viewer, one "Order N-inch figurine · $X" button, then the $99 file, then "Not happy? Make a new one (uses 1 token)". Generation times are shown only with the admin link.
+- **Owner's design preference:** keep this clean style, but always keep the owner's guide images (`public/guide-*.webp`) and the distance guidance (8–10 ft figurine, 3 ft portrait). The Model 2 figurine image has "Model 1" printed in its heading; the page hides that strip with CSS (`.guide-frame.crop-top`).
+- **Failed generations (commit `8436ddd`):** if the customer's photos can't be used (`failReason: 'photos'`, caught before any paid call), there is NO free retry: they start over with new photos, which uses 1 token. If it fails on our side or Hi3D's (`failReason: 'service'`), the customer gets up to 2 free retries per model (`MAX_FREE_RETRIES`, `job.freeRetries`), then is told to email team@. Every service failure emails the owner "⚠️ VERY IMPORTANT: failed generation" (`emailOwnerFailedGeneration` in `lib/notify.js`). Terms updated to match (`TERMS_VERSION` 2026-12-07.2). A retry never pays Hi3D twice for a finished run (it resumes the earlier task); Hi3D refunds its own failed tasks (per their docs; not yet seen on the account).
+- Hi3D cost: 45 credits ($0.90) per Model 2 generation (v3.0 2048quality or Portrait 1536pro, with texture + PBR). Balance on 2026-12-07: 1,505 credits ≈ 33 generations.
+- Caching: `/vendor/*` 1 year, images 1 day, pages/CSS/JS revalidate on every visit (so deploys show at once).
 - CA sales tax on prints is OFF until `SALES_TAX_CA_PERCENT` is set on Railway.
 - Admin page (`/admin.html?token=…`) has views for models made, 3D files bought and print orders (with ship-by date). Sales page (`/sales.html?token=…`) shows the money.
 
@@ -58,7 +62,14 @@
 6. Custom domain: waiting on the owner's choice (recommended `app.3dhqsd.com`). Steps: Railway custom domain → CNAME in Squarespace DNS → `PUBLIC_BASE_URL` → Square webhook URL.
 7. Confirm `ADMIN_TOKEN` on Railway is 24+ random characters.
 
-**Offered but not done:** a lighter preview model file for the viewer (faster loading, and it would protect the $99 file); a check that a California ZIP code must use state CA (tax).
+8. Top up Hi3D credits before launch, and after the first real failure check Hi3D Task Records that the failed task's credits were refunded.
+
+**Offered but not done / decided later:**
+- The viewer loads the full-quality model, so a tech-savvy customer could save it without paying $99. The owner **deferred** a lower-quality preview copy because a worse-looking viewer may hurt sales. Don't build it unless asked.
+- A separate, less urgent owner alert for "unusable photos" failures.
+- A check that a California ZIP code must use state CA (tax).
+- Sections §1–§14 below were written before the 2026-12-07 redesign; where they disagree with §0.5, §0.5 wins.
+- The `qr-code/` folder (website QR code PNG/SVG) is on the original computer only, not in git.
 
 ---
 
@@ -123,6 +134,7 @@ There are **no accounts or passwords**. A customer's "pass" (their paid generati
 | 2026-11-21 | (not on GitHub yet: owner said wait) | **Square payment gateway**, security hardening (CSP and other headers, rate limits, constant-time token checks), **sales dashboard**, payment wording in Terms/Privacy/checkout, consent version 2026-11-21.2, refunded-order handling. |
 
 ### Decisions the owner made (keep these)
+> Some early decisions below were later changed (prices, sizes, download included, payment provider). The current ones are in §0.5.
 - Engines are shown to customers only as **"Model 1" / "Model 2"**. Vendor names (Rodin, fal, Hi3D) are never shown to customers.
 - Pricing: packs **1 / 2 / 3 generations = $2.99 / $4.99 / $6.99**. Prints **5 cm $50, 10 cm $80, 15 cm $120**.
 - **Regenerate uses 1 generation.** A retry after a failure is free.
