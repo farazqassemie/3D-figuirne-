@@ -41,13 +41,20 @@ function viewer(src) {
 }
 
 function waitBlock(title, note) {
-  return '<div class="card" style="text-align:center"><h2>' + title + '</h2>' +
-    '<div class="spin"></div><div class="timer" id="timer">0:00</div>' +
-    '<p class="muted">' + note + '</p></div>';
+  const cube = '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4z"/><path d="M4 7.4 12 12l8-4.6M12 12v9.2"/></svg>';
+  const row = (state, text) => '<div class="prog ' + state + '"><span class="dot"></span>' + text + '</div>';
+  return '<div class="stepbar"><div class="lbl">Step 4 of 4 · Building</div><div class="bars"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span></div></div>' +
+    '<div class="card wait-card"><div style="text-align:center">' + cube +
+    '<h2 style="font-size:21px;margin:8px 0 0">' + title + '</h2>' +
+    '<div class="timer" id="timer" style="margin:6px 0 10px">0:00</div></div>' +
+    row('done', 'Photos received') + row('now', 'Building your 3D model') + row('next', 'Ready to view') +
+    '<div style="margin-top:14px">' + note + '</div></div>';
 }
 
 function timingsTable(job) {
-  if (!job.timings.length) return '';
+  // Internal: only the owner (admin link) sees generation times.
+  if (!params.get('token') || !job.timings || !job.timings.length) return '';
   let rows = job.timings.map(t =>
     '<tr><td>' + esc(t.stage) + '</td><td>' + esc(modelName(t.provider)) + '</td>' +
     '<td class="num">' + (t.ms / 1000).toFixed(1) + 's</td>' +
@@ -64,19 +71,27 @@ function render(job) {
   lastStatus = s;
 
   if (['created', 'uploaded', 'preview_running'].includes(s)) {
-    app.innerHTML = waitBlock('Building your 3D model', 'Highest quality can take several minutes — keep this page open.');
+    app.innerHTML = waitBlock('Building your 3D model',
+      '<div class="wait-box">' +
+      '<strong>This can take 10–12 minutes.</strong> ' +
+      'Please don’t close this page. Your model will appear here when it’s ready. ' +
+      'We’ll also email you a link to your 3D model as soon as it’s ready.</div>');
   } else if (s === 'preview_failed') {
     app.innerHTML = '<div class="error">Generation failed: ' + esc(job.error) + '</div>' +
       '<button class="btn" onclick="act(\'regenerate\')">Try again</button>';
   } else if (s === 'preview_ready') {
-    app.innerHTML = '<h1>Your 3D model</h1><p class="muted">Drag to spin. This is your AI-generated model — our artists refine every detail by hand when you order a print.</p>' +
+    app.innerHTML = '<h1>Your 3D model is ready</h1><p class="muted">Drag to spin. This is your AI-generated model — our artists refine every detail by hand when you order a print.</p>' +
       viewer(job.files.preview) +
-      downloadBtn(job) +
+      '<h2 style="font-size:16px;margin:18px 0 0">Order a printed figurine</h2>' +
+      '<div class="size-grid" id="sizePick"></div>' +
       '<button class="btn" id="printBtn" onclick="showPrint()">Order a 3D print</button>' +
+      '<p class="order-note">Shipping invoiced separately. Up to 28 business days in California (longer for other states). Includes the 3D file free.</p>' +
       '<div id="printBox"></div>' +
-      '<button class="btn ghost" onclick="regenerate()">Regenerate (uses 1 token)</button>' +
+      downloadBtn(job) +
+      '<button class="again" onclick="regenerate()">Not happy? Make a new one (uses 1 token)</button>' +
       myLink() +
       timingsTable(job);
+    loadSizes();
   } else if (s === 'done') {
     const o = job.printOrder || {};
     const a = o.shipping || {};
@@ -228,19 +243,40 @@ async function regenerate() {
   poll();
 }
 
+// Print sizes shown right under the viewer; the order button names the pick.
+const dollars = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : c / 100);
+async function loadSizes() {
+  const grid = document.getElementById('sizePick');
+  if (!grid) return;
+  let pricing;
+  try { pricing = await fetch('/api/pricing').then(r => r.json()); } catch { return; }
+  grid.innerHTML = pricing.printSizes.map((z, i) =>
+    '<label><input type="radio" name="size" value="' + esc(z.id) + '"' + (i === 0 ? ' checked' : '') + '>' +
+    '<b>' + esc(z.label) + '</b>' + dollars(z.cents) + '</label>'
+  ).join('');
+  const btn = document.getElementById('printBtn');
+  const name = (z) => String(z.label).replace(/ inches?$/, '-inch');
+  const upd = () => {
+    const id = (grid.querySelector('input[name=size]:checked') || {}).value;
+    const z = pricing.printSizes.find(x => x.id === id);
+    if (z && btn) btn.textContent = 'Order ' + name(z) + ' figurine · ' + dollars(z.cents);
+  };
+  grid.addEventListener('change', upd);
+  upd();
+}
+
 async function showPrint() {
   const box = document.getElementById('printBox');
   document.getElementById('printBtn').style.display = 'none';
   const pricing = await fetch('/api/pricing').then(r => r.json());
   const f = (id, label, attrs) => '<label style="display:block;font-size:13.5px;margin:6px 0">' + label +
     '<input id="' + id + '" ' + (attrs || '') + ' style="width:100%;padding:10px;font-size:16px;border:1.5px solid #c8d2cf;border-radius:8px;margin-top:3px"></label>';
-  box.innerHTML = '<div class="card"><h2 style="margin-top:0">Choose a size</h2>' +
-    pricing.printSizes.map((z, i) =>
-      '<label style="display:flex;align-items:center;gap:10px;border:1.5px solid #dde4e2;border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer">' +
-      '<input type="radio" name="size" value="' + z.id + '"' + (i === 0 ? ' checked' : '') + ' style="accent-color:#0f766e">' +
-      '<b>' + z.label + '</b> <span class="muted">tall</span><span style="margin-left:auto;font-weight:700">' + money(z.cents) + '</span></label>'
-    ).join('') +
-    '<h2>Shipping address <span class="muted" style="font-size:13px;font-weight:400">(US only)</span></h2>' +
+  // Sizes live above (#sizePick); fall back to the first size if they failed to load.
+  if (!document.querySelector('input[name=size]')) {
+    document.getElementById('sizePick').innerHTML = pricing.printSizes.map((z, i) =>
+      '<label><input type="radio" name="size" value="' + esc(z.id) + '"' + (i === 0 ? ' checked' : '') + '><b>' + esc(z.label) + '</b>' + dollars(z.cents) + '</label>').join('');
+  }
+  box.innerHTML = '<div class="card"><h2 style="margin-top:0">Shipping address <span class="muted" style="font-size:13px;font-weight:400">(US only)</span></h2>' +
     f('sName', 'Full name', 'autocomplete="name"') +
     f('sLine1', 'Street address', 'autocomplete="address-line1"') +
     f('sLine2', 'Apt, suite (optional)', 'autocomplete="address-line2"') +

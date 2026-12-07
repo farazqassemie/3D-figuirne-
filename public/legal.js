@@ -2,6 +2,31 @@
 // fills in the business details from /api/legal (set as env vars on the host).
 // An unset detail shows a highlighted placeholder so it's obvious before launch.
 (function () {
+  // Shared header on customer pages: brand (back to home) + "My models" when this
+  // browser has a saved tokens link. Built with DOM calls, never innerHTML, so the
+  // saved values can't inject markup.
+  if (!/\/(admin|sales)\.html$/.test(location.pathname) && !document.querySelector('.topbar')) {
+    const bar = document.createElement('header');
+    bar.className = 'topbar';
+    const brand = document.createElement('a');
+    brand.className = 'brand';
+    brand.href = 'index.html';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    brand.append(dot, 'Figurine Studio');
+    bar.appendChild(brand);
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('figurinePass') || 'null'); } catch {}
+    if (saved && saved.pass && saved.pt) {
+      const mine = document.createElement('a');
+      mine.className = 'mine';
+      mine.href = 'pass.html?pass=' + encodeURIComponent(saved.pass) + '&pt=' + encodeURIComponent(saved.pt);
+      mine.textContent = 'My models';
+      bar.appendChild(mine);
+    }
+    document.body.prepend(bar);
+  }
+
   const footer = document.createElement('p');
   footer.className = 'legal-footer';
   footer.innerHTML =

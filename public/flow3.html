@@ -34,44 +34,86 @@
   .heic { background: #eef3ff; border: 1.5px solid #9db5f2; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 13.5px; line-height: 1.5; }
   .heic .tick { margin: 0; }
   #tipsOk:disabled { opacity: .55; cursor: not-allowed; }
+  .guide-frame { border-radius: 14px; border: 1px solid #e3e9e7; overflow: hidden; background: #fff; margin: 0 0 16px; }
+  .guide-frame img { display: block; width: 100%; height: auto; }
+  /* The figurine board's printed heading names an internal model; the page has its own title. */
+  .guide-frame.crop-top img { margin-top: -4.2%; }
+  .ready-ticks { padding: 16px 16px 8px; }
+  details.reminder { padding: 0; }
+  details.reminder summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14.5px; list-style: none; }
+  details.reminder summary::after { content: '＋'; float: right; color: #b45309; }
+  details.reminder[open] summary::after { content: '－'; }
+  details.reminder .inner { padding: 0 16px 12px; }
+  .consent { border-radius: 16px; padding: 6px 16px; }
+  .consent label { padding: 10px 0; margin: 0; border-bottom: 1px solid #edf1ef; font-size: 14px; line-height: 1.45; }
+  .consent label:last-child { border-bottom: none; }
+  .consent input { width: 20px; height: 20px; margin-top: 1px; }
+  .ready-ticks .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; margin: 0; padding: 9px 0; border-bottom: 1px solid #edf1ef; cursor: pointer; line-height: 1.4; }
+  .ready-ticks .tick input { width: 20px; height: 20px; flex: none; margin-top: 0; accent-color: #0f766e; }
+  .ready-ticks .heic .tick { border: none; padding: 0; }
+  .guide { border-radius: 14px; }
+  .reminder { margin: 14px 0 6px; }
 </style>
 </head>
 <body>
-<h1>Take your photos</h1>
-<div class="choice-banner">Making: <span class="pill" id="choicePill">Model 1 · figurine</span><a href="index.html" class="muted" style="font-size:13px">change</a></div>
-<div class="card" id="passBar" style="padding:12px 14px" hidden></div>
-<p class="muted" id="framingNote">6 photos, same framing in every one. This is what makes your model look like you.</p>
+<div class="stepbar"><div class="lbl"><span id="stepLbl">Step 1 of 4 · Get ready</span> · <span id="choiceName">Full figurine</span> <a href="index.html" style="font-size:12.5px">change</a></div>
+  <div class="bars"><span class="on"></span><span></span><span></span><span></span></div></div>
+<div id="lockMsg"></div>
 
-<img id="guideImg" alt="Example photos: framing, distance and angles" style="display:block;width:100%;height:auto;border-radius:12px;border:1px solid #e5e5e5;margin:0 0 16px">
+<section id="stepReady">
+  <h1 id="readyTitle">Take your photos first</h1>
+  <p class="lead" id="readyLead">Use your phone camera, then come back to upload them.</p>
 
-<div class="guide" id="guide">
-  <h2>For the best likeness</h2>
-  <ul class="do">
-    <li><b>Full body, head to toe</b> — same distance and height in every shot (don't step closer for some)</li>
-    <li><b>Look straight at the camera</b> on the front angles — eyes open, head level</li>
-    <li><b>Soft even light</b> — face a window, plain wall behind you</li>
-  </ul>
-  <ul class="avoid">
-    <li><b>No close-ups mixed with far shots</b> — inconsistent framing breaks the model</li>
-    <li><b>Take off</b> watch, glasses, and hat</li>
-    <li><b>Don't</b> look down, away, or tilt your head</li>
-    <li><b>JPEG or PNG only</b> — iPhone HEIC photos aren’t supported; export/share them as JPEG first</li>
-  </ul>
-</div>
+  <div class="guide-frame" id="guideFrame"><img id="guideImg" alt="Example photos: framing, distance and angles"></div>
+  <p class="muted" id="framingNote" hidden></p>
 
-<div class="grid8" id="grid"></div>
+  <div class="guide" id="guide" hidden>
+    <h2>For the best likeness</h2>
+    <ul class="do">
+      <li><b>Full body, head to toe</b> — same distance and height in every shot (don't step closer for some)</li>
+      <li><b>Look straight at the camera</b> on the front angles — eyes open, head level</li>
+      <li><b>Soft even light</b> — face a window, plain wall behind you</li>
+    </ul>
+    <ul class="avoid">
+      <li><b>No close-ups mixed with far shots</b> — inconsistent framing breaks the model</li>
+      <li><b>Take off</b> watch, glasses, and hat</li>
+      <li><b>Don't</b> look down, away, or tilt your head</li>
+      <li><b>JPEG or PNG only</b> — iPhone HEIC photos aren’t supported; export/share them as JPEG first</li>
+    </ul>
+  </div>
 
-<div class="consent" id="consent">
-  <label><input type="checkbox" name="consentAge"> <span>I am 18 or older.</span></label>
-  <label><input type="checkbox" name="consentRights"> <span>These photos are of me, or I have permission from every person shown (as their parent or legal guardian, for anyone under 18). I have the rights to use these photos.</span></label>
-  <label><input type="checkbox" name="consentBiometric"> <span>I consent to my photos, which may include face geometry (biometric information), being processed by this service and its 3D-generation providers, some of which may be outside the US, including in China, only to make my 3D model, as described in the <a href="privacy.html#biometric" target="_blank">Biometric Data Notice</a>. They are deleted on the schedule in that notice, or sooner if I ask.</span></label>
-  <label><input type="checkbox" name="consentTerms"> <span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</span></label>
-</div>
+  <div class="card ready-ticks">
+    <h2 style="margin:0 0 2px;font-size:17px">Important: how to get the best result</h2>
+    <p id="readyIntro" class="muted" style="margin:0 0 4px;font-size:13.5px"></p>
+    <div id="readyTicks"></div>
+  </div>
+  <button class="btn" id="readyGo" disabled>Tick all the steps above to continue</button>
+</section>
 
-<button class="btn" id="submit" disabled>Create my 3D preview</button>
-<div id="status"></div>
+<section id="stepPhotos" hidden>
+  <h1>Add your photos</h1>
+  <div class="card" id="passBar" style="padding:12px 14px" hidden></div>
+  <p class="lead" id="photosNote"></p>
+  <div class="grid8" id="grid"></div>
+  <div id="heicTip"></div>
+  <button class="btn" id="photosGo" disabled>Continue</button>
+  <button class="btn ghost" id="backReady">Back to the checklist</button>
+</section>
 
-<p class="footer-link"><a href="index.html">Back</a></p>
+<section id="stepConsent" hidden>
+  <h1>Before we upload</h1>
+  <p class="lead">We need your OK to use these photos.</p>
+  <div class="consent" id="consent">
+    <label><input type="checkbox" name="consentAge"> <span>I am 18 or older.</span></label>
+    <label><input type="checkbox" name="consentRights"> <span>These photos are of me, or I have permission from every person shown (as their parent or legal guardian, for anyone under 18). I have the rights to use these photos.</span></label>
+    <label><input type="checkbox" name="consentBiometric"> <span>I consent to my photos, which may include face geometry (biometric information), being processed by this service and its 3D-generation providers, some of which may be outside the US, including in China, only to make my 3D model, as described in the <a href="privacy.html#biometric" target="_blank">Biometric Data Notice</a>. They are deleted on the schedule in that notice, or sooner if I ask.</span></label>
+    <label><input type="checkbox" name="consentTerms"> <span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>.</span></label>
+  </div>
+  <p class="muted" style="font-size:13px;margin:12px 2px">🔒 Your photos stay private: only your private link can open them, and they’re deleted on the schedule in our Biometric Data Notice.</p>
+  <button class="btn" id="submit" disabled>Create my 3D model</button>
+  <div id="status"></div>
+  <button class="btn ghost" id="backPhotos">Back to photos</button>
+</section>
 
 <script src="checkout.js"></script>
 <script>
@@ -82,11 +124,7 @@ const subject = engine === 'model2' && ['portrait', 'figurine-v3'].includes(para
   ? params.get('subject')
   : 'figurine';
 const isPortrait = engine === 'model2' && subject === 'portrait';
-const ENGINE_LABEL = { model1: 'Model 1', model2: 'Model 2' };
-const SUBJECT_LABEL = engine === 'model2'
-  ? { figurine: 'figurine v2.1', 'figurine-v3': 'figurine v3.0', portrait: 'portrait' }
-  : { figurine: 'figurine' };
-document.getElementById('choicePill').textContent = (ENGINE_LABEL[engine] || engine) + ' · ' + (SUBJECT_LABEL[subject] || subject);
+document.getElementById('choiceName').textContent = isPortrait ? 'Portrait bust' : 'Full figurine';
 if (isPortrait) {
   // A portrait uses ONE sharp front photo — Hi3D's portrait model rebuilds the
   // whole head from a single front image, and extra hand-held views only blur
@@ -111,6 +149,13 @@ if (isPortrait) {
   document.getElementById('framingNote').textContent =
     '4 photos, same framing in every one. A straight-on Front photo is required — plus at least one of Back / Left / Right.';
 }
+
+document.getElementById('photosNote').textContent = document.getElementById('framingNote').textContent;
+document.getElementById('readyTitle').textContent = isPortrait ? 'Take your photo first' : 'Take your ' + (engine === 'model2' ? '4' : '4 to 6') + ' photos first';
+document.getElementById('readyLead').textContent = isPortrait
+  ? 'Use your phone camera, then come back to upload it. Face the camera, about 3 ft away at eye level.'
+  : 'Use your phone camera, then come back to upload them. Stand still and turn on the same spot, about 8 to 10 ft from the camera.';
+if (!isPortrait) document.getElementById('guideFrame').classList.add('crop-top');
 
 // Model 2 figurines (Hi3D) only accept 4 fixed views — front, back, left, right —
 // so they get exactly those 4 slots, already in Hi3D's order. 45° shots have no
@@ -172,12 +217,39 @@ const HEIC_HELP =
   '<br><b>Android:</b> in the Camera app settings, turn <b>off</b> “HEIF” / “High efficiency pictures”.';
 const heicBox = (inner) => '<div class="heic">' + inner + '</div>';
 const tipsList = '<ul class="tips-list">' + TIPS.map((t) => '<li>' + t + '</li>').join('') + '</ul>';
-document.getElementById('guide').insertAdjacentHTML('afterend',
-  '<div class="reminder"><h2>Reminder before you upload</h2>' +
+document.getElementById('heicTip').innerHTML = heicBox(HEIC_HELP) +
+  '<details class="reminder"><summary>Reminder before you upload</summary><div class="inner">' +
   '<p class="muted" style="margin:0;font-size:13.5px">Use your phone to take and prepare your photos first, then select ' + NEED + ' we need.</p>' + tipsList +
-  heicBox(HEIC_HELP) + '</div>');
+  '</div></details>';
 
 let tipsSeen = false;
+
+// ---- Steps: 1 get ready (tick every tip) → 2 photos → 3 permission + create ----
+const STEP_NAMES = ['Get ready', 'Photos', 'Permission', 'Create'];
+const SECTIONS = ['stepReady', 'stepPhotos', 'stepConsent'];
+function showStep(n) {
+  SECTIONS.forEach((id, i) => { document.getElementById(id).hidden = i !== n; });
+  document.getElementById('stepLbl').textContent = 'Step ' + (n + 1) + ' of 4 · ' + STEP_NAMES[n];
+  document.querySelectorAll('.stepbar .bars span').forEach((b, i) => b.classList.toggle('on', i <= n));
+  window.scrollTo(0, 0);
+}
+{
+  const tickHtml = (html, i) => '<label class="tick"><input type="checkbox" data-tip="' + i + '"><span>' + html + '</span></label>';
+  document.getElementById('readyIntro').textContent = 'Tick each step to confirm you’ve followed it.';
+  const holder = document.getElementById('readyTicks');
+  holder.innerHTML = TIPS.map(tickHtml).join('') + heicBox(tickHtml(HEIC_HELP, TIPS.length));
+  const boxes = [...holder.querySelectorAll('input[type=checkbox]')];
+  const go = document.getElementById('readyGo');
+  const upd = () => {
+    const all = boxes.every((b) => b.checked);
+    go.disabled = !all;
+    go.textContent = all ? 'I have my photos, continue' : 'Tick all the steps above to continue';
+  };
+  boxes.forEach((b) => b.addEventListener('change', upd));
+  go.onclick = () => { if (go.disabled) return; tipsSeen = true; showStep(1); };
+  document.getElementById('backReady').onclick = () => showStep(0);
+  document.getElementById('backPhotos').onclick = () => showStep(1);
+}
 function showTips(then) {
   const back = document.createElement('div');
   back.className = 'tips-back';
@@ -238,7 +310,12 @@ function updateSubmit() {
       ? !!(files[0] && CANON.filter((k) => files[k]).length >= 2)
       : files.filter(Boolean).length >= 4;
   submit.disabled = !(photosOk && consentBoxes.every((b) => b.checked));
+  const pg = document.getElementById('photosGo');
+  const have = files.filter(Boolean).length;
+  pg.disabled = !photosOk;
+  pg.textContent = photosOk ? 'Continue' : have + ' of ' + (isPortrait ? 1 : engine === 'model2' ? 4 : '4–6') + ' photos added';
 }
+document.getElementById('photosGo').onclick = () => { if (!document.getElementById('photosGo').disabled) showStep(2); };
 
 SLOTS.forEach((s, i) => {
   const slot = document.createElement('label');
@@ -265,6 +342,8 @@ SLOTS.forEach((s, i) => {
   slots.push(slot);
   grid.appendChild(slot);
 });
+
+updateSubmit();
 
 // A drop that misses the grid must not make the browser navigate to the
 // image and lose everything selected so far.
@@ -327,10 +406,8 @@ fetch('/api/engines').then(r => r.json()).then(d => {
   const e = (d.engines || []).find(x => x.id === engine);
   const s = e && engine === 'model2' ? (e.subjects || []).find(x => x.id === subject) : null;
   if (e && (e.locked || (s && s.locked))) {
-    grid.hidden = true;
-    submit.hidden = true;
-    document.getElementById('consent').hidden = true;
-    status.innerHTML = '<div class="error">This option is locked right now. <a href="index.html">Choose another option</a>.</div>';
+    SECTIONS.forEach((id) => { document.getElementById(id).hidden = true; });
+    document.getElementById('lockMsg').innerHTML = '<div class="error">This option is locked right now. <a href="index.html">Choose another option</a>.</div>';
   }
 }).catch(() => {});
 

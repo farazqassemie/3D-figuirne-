@@ -3,79 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Figurine Studio — 3D model test</title>
+<title>Figurine Studio: turn yourself into a 3D figurine</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  /* Compact home page: both options fit on one screen. */
-  h1 { font-size: 21px; }
-  .card { padding: 12px 14px; margin: 10px 0; }
-  .card .head { display: flex; align-items: center; gap: 8px; }
-  .card h2 { font-size: 16px; margin: 0; }
-  .card .opt-badge { margin: 0; font-size: 11px; padding: 1px 8px; }
-  .card p.muted { font-size: 13px; margin: 4px 0 8px; }
-  .card .btn { padding: 9px 8px; font-size: 14.5px; margin: 0; border-radius: 9px; line-height: 1.25; }
-  .opt-row { gap: 8px; }
-  .btn .lock { display: block; font-size: 11px; font-weight: 500; }
+  .choice .ic { background-repeat: no-repeat; }
+  .choice .ic-figurine { background-image: url(guide-model2-figurine.webp); background-size: 450% auto; background-position: 4% 25%; }
+  .choice .ic-portrait { background-image: url(guide-portrait.webp); background-size: 350% auto; background-position: 12% 30%; }
 </style>
 </head>
 <body>
-<h1>Turn yourself into a 3D model</h1>
-<p class="muted">Pick how it's made, upload a few phone photos, and get your 3D model in minutes. From $2.99.</p>
-<p class="muted" id="myLink" hidden><a href="#">My tokens &amp; models</a></p>
+<h1 style="font-size:27px;margin-top:18px">Turn yourself into a 3D figurine</h1>
+<p class="lead">Upload a few phone photos. Get your 3D model in minutes, then order a real printed figurine.</p>
 
-<div class="card">
-  <div class="head"><h2>Model 1</h2><span class="opt-badge">Option 1</span></div>
-  <p class="muted">Fast · best full-body figurine.</p>
-  <a class="btn disabled" data-engine="model1" data-href="flow3.html?engine=model1&subject=figurine">Make a figurine</a>
+<div class="how">
+  <div><b>1</b>Take photos</div>
+  <div><b>2</b>See your 3D model</div>
+  <div><b>3</b>Order a print</div>
 </div>
 
-<div class="card" id="m2Card">
-  <div class="head"><h2>Model 2</h2><span class="opt-badge">Option 2</span></div>
-  <p class="muted">Highest detail · best face likeness.</p>
-  <div class="opt-row">
-    <a class="btn disabled" id="m2Fig" data-engine="model2" data-subject="figurine" data-href="flow3.html?engine=model2&subject=figurine">Figurine v2.1</a>
-    <a class="btn disabled" id="m2FigV3" data-engine="model2" data-subject="figurine-v3" data-href="flow3.html?engine=model2&subject=figurine-v3">Figurine v3.0</a>
-    <a class="btn secondary disabled" id="m2Por" data-engine="model2" data-subject="portrait" data-href="flow3.html?engine=model2&subject=portrait">Portrait</a>
-  </div>
-  <p class="muted opt-note" id="m2Note">Checking availability…</p>
-</div>
+<p style="font-weight:600;font-size:15px;margin:0 0 2px">What would you like?</p>
+<div id="choices"><div class="spin"></div></div>
+<p class="muted opt-note" id="optNote" hidden></p>
 
-<p class="footer-link"><a href="admin.html">Timing dashboard (internal)</a> · <span id="prov" class="muted"></span></p>
+<a class="btn" id="go" hidden>Start my figurine</a>
+<p class="price-line" id="priceLine" hidden></p>
+
+<div class="trust">
+  <p>Private link only you can open</p>
+  <p>Secure payment by Square</p>
+  <p>Photos deleted after <span data-legal="photoDays">30</span> days</p>
+</div>
 <script>
-// Fail closed: every button stays disabled unless /api/engines confirms that
-// option is live AND not locked, so a slow/failed check can never let a
-// customer start an unavailable or locked option. Locked ones say so.
+// Fail closed: an option is offered only if /api/engines says it is live AND
+// not locked. Customers see "Full figurine" / "Portrait bust"; behind the scenes
+// the full figurine uses the best unlocked engine (v3.0, then v2.1, then Model 1).
+const CHOICES = [
+  { key: 'figurine', icon: 'ic-figurine', title: 'Full figurine', sub: 'Head to toe · 4 photos', cta: 'Start my figurine',
+    candidates: [['model2', 'figurine-v3'], ['model2', 'figurine'], ['model1', null]] },
+  { key: 'portrait', icon: 'ic-portrait', title: 'Portrait bust', sub: 'Head and shoulders · 1 photo', cta: 'Start my portrait',
+    candidates: [['model2', 'portrait']] },
+];
+const box = document.getElementById('choices');
+const go = document.getElementById('go');
+const note = document.getElementById('optNote');
 fetch('/api/engines').then(r => r.json()).then(d => {
   const engines = d.engines || [];
-  document.querySelectorAll('.btn[data-engine]').forEach(b => {
-    const e = engines.find(x => x.id === b.dataset.engine);
-    const s = e && b.dataset.subject ? (e.subjects || []).find(x => x.id === b.dataset.subject) : null;
-    if (!e || (b.dataset.subject && !s)) return; // not available — stays disabled
-    if (e.locked || (s && s.locked)) {
-      b.insertAdjacentHTML('beforeend', '<span class="lock">Locked</span>');
-      b.title = 'This option is locked right now';
-      return;
-    }
-    b.classList.remove('disabled');
-    b.setAttribute('href', b.dataset.href);
+  const live = (eng, sub) => {
+    const e = engines.find(x => x.id === eng);
+    if (!e || e.locked) return false;
+    if (!sub) return true;
+    const s = (e.subjects || []).find(x => x.id === sub);
+    return !!(s && !s.locked);
+  };
+  const offered = CHOICES.map(c => {
+    const pick = c.candidates.find(([eng, sub]) => live(eng, sub));
+    return pick ? { ...c, href: 'flow3.html?engine=' + pick[0] + (pick[1] ? '&subject=' + pick[1] : '') } : null;
+  }).filter(Boolean);
+  box.innerHTML = '';
+  if (!offered.length) { note.hidden = false; note.textContent = 'We’re not taking new orders right now. Please check back soon.'; return; }
+  offered.forEach((c, i) => {
+    const el = document.createElement('div');
+    el.className = 'choice' + (i === 0 ? ' on' : '');
+    el.setAttribute('role', 'radio');
+    el.tabIndex = 0;
+    el.innerHTML = '<div class="ic ' + c.icon + '"></div><div><div class="t1"></div><div class="t2"></div></div><div class="rad"></div>';
+    el.querySelector('.t1').textContent = c.title;
+    el.querySelector('.t2').textContent = c.sub;
+    const pick = () => {
+      box.querySelectorAll('.choice').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); });
+      el.classList.add('on'); el.setAttribute('aria-checked', 'true');
+      go.textContent = c.cta; go.href = c.href;
+    };
+    el.onclick = pick;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+    box.appendChild(el);
+    if (i === 0) pick();
   });
-  if (engines.some(e => e.id === 'model2')) {
-    document.getElementById('m2Note').hidden = true;
-  } else {
-    document.getElementById('m2Note').textContent = 'This option isn’t available right now.';
-  }
-}).catch(() => {
-  document.getElementById('m2Note').textContent = 'This option isn’t available right now.';
-});
-fetch('/api/config').then(r => r.json()).then(c => {
-  const name = { 'fal-rodin': 'Model 1', hi3d: 'Model 2', mock: 'mock' }[c.preview] || c.preview;
-  document.getElementById('prov').textContent = 'default: ' + name;
+  go.hidden = false;
+}).catch(() => { box.innerHTML = ''; note.hidden = false; note.textContent = 'This option isn’t available right now. Please refresh.'; });
+
+fetch('/api/pricing').then(r => r.json()).then(p => {
+  const money = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : c / 100);
+  const pack = Math.min(...p.packs.map(x => x.cents));
+  const print = Math.min(...p.printSizes.map(x => x.cents));
+  const el = document.getElementById('priceLine');
+  el.textContent = '3D model from ' + money(pack) + ' · Prints from ' + money(print);
+  el.hidden = false;
 }).catch(() => {});
 </script>
 <script src="checkout.js"></script>
-<script>
-(() => { const s = savedPass(); if (s) { const el = document.getElementById('myLink'); el.hidden = false; el.querySelector('a').href = 'pass.html?pass=' + s.pass + '&pt=' + s.pt; } })();
-</script>
 <script src="legal.js"></script>
 </body>
 </html>

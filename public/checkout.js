@@ -20,15 +20,15 @@
   const css = document.createElement('style');
   css.textContent = `
     .pk-back { position: fixed; inset: 0; background: rgba(15, 30, 27, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
-    .pk-box { background: #fff; border-radius: 14px; width: 100%; max-width: 420px; padding: 18px; max-height: 92vh; overflow: auto; }
+    .pk-box { background: #fff; border-radius: 18px; width: 100%; max-width: 420px; padding: 20px; max-height: 92vh; overflow: auto; }
     .pk-box h2 { margin: 0 0 4px; }
-    .pk-opt { display: flex; align-items: center; gap: 10px; border: 1.5px solid #dde4e2; border-radius: 10px; padding: 10px 12px; margin: 8px 0; cursor: pointer; }
+    .pk-opt { display: flex; align-items: center; gap: 12px; border: 1.5px solid #dde4e2; border-radius: 14px; padding: 12px 14px; margin: 8px 0; cursor: pointer; }
     .pk-opt input { accent-color: #0f766e; width: 17px; height: 17px; }
-    .pk-opt:has(input:checked) { border-color: #0f766e; background: #f0f8f6; }
+    .pk-opt:has(input:checked) { border: 2px solid #0f766e; background: #f0f8f6; padding: 11.5px 13.5px; }
     .pk-opt .pk-name { font-weight: 600; }
     .pk-opt .pk-note { display: block; font-size: 12.5px; color: #5d6e6a; }
     .pk-opt .pk-price { margin-left: auto; font-weight: 700; font-size: 17px; }
-    .pk-box input[type=email] { width: 100%; padding: 11px; font-size: 16px; border: 1.5px solid #c8d2cf; border-radius: 9px; margin-top: 4px; }
+    .pk-box input[type=email] { width: 100%; padding: 12px; font-size: 16px; border: 1.5px solid #c8d2cf; border-radius: 12px; margin-top: 4px; }
     .pk-box .pk-x { float: right; background: none; border: none; font-size: 22px; line-height: 1; cursor: pointer; color: #5d6e6a; }
   `;
   document.head.appendChild(css);
@@ -63,7 +63,7 @@
         '<input type="email" id="pkEmail" autocomplete="email" required placeholder="you@example.com"></label>' +
       '<label class="pk-agree" style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:12px 0 4px;line-height:1.4"><input type="checkbox" id="pkAgree" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#0f766e">' +
         '<span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>, and I understand <b>all sales are final: tokens are not refundable, used or unused.</b></span></label>' +
-      '<button class="btn" id="pkGo">Continue to secure payment</button>' +
+      '<button class="btn" id="pkGo">🔒 Continue to secure payment</button>' +
       '<p class="muted" style="font-size:12px;text-align:center">Prices in USD. You’ll pay on Square’s secure page; we never see your card details.</p>' +
       '<div id="pkErr"></div></div>';
     document.body.appendChild(back);
@@ -117,7 +117,7 @@
         location.href = data.payUrl;
       } catch (err) {
         back.querySelector('#pkErr').innerHTML = '<div class="error">' + String(err.message).replace(/</g, '&lt;') + '</div>';
-        btn.textContent = 'Continue to secure payment';
+        btn.textContent = '🔒 Continue to secure payment';
         btn.disabled = false;
       }
     };
