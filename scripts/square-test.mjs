@@ -132,6 +132,7 @@ ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, {})).s
 ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com', agree: false })).status === 400, 'download checkout without agreeing → refused');
 const dc = await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com', cents: 1 });
 const orderD = dc.body.payUrl.split('/').pop();
+const dc2 = await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com' }); // a second tab, paid later
 seen = (await get(SQ + '/test/seen')).body;
 ok(seen.orders.find((o) => o.id === orderD).total === 9900, 'Square order for the 3D file is $99', seen.orders.find((o) => o.id === orderD).total);
 await post(`${SQ}/test/pay/${orderD}`);
@@ -143,6 +144,10 @@ job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
 ok(job.downloads === 1 && job.lastDownloadedAt, 'download is recorded', job.downloads);
 ok(dl.status === 200 && dlBytes > 0 && /attachment/.test(dl.headers.get('content-disposition') || ''), 'paid download sends the file', { status: dl.status, bytes: dlBytes });
 ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com' })).status === 409, 'can’t pay twice for the same file');
+await post(`${SQ}/test/pay/${dc2.body.payUrl.split('/').pop()}`);
+const dupOrder = (await get(SQ + '/test/seen')).body.orders.find((o) => o.id === dc2.body.payUrl.split('/').pop());
+const dupRec = JSON.parse(fs.readFileSync(new URL('../data/payments/' + qs(dupOrder.redirect).p + '.json', import.meta.url)));
+ok(/Duplicate 3D file payment/.test(dupRec.problem || ''), 'second $99 payment for the same file is flagged for refund', dupRec.problem);
 const ship = { name: 'Test Person', line1: '1 Main St', city: 'San Diego', state: 'ca', zip: '92122' };
 ok((await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'in3', shipping: ship, email: 'buyer@gmail.com', agree: false })).status === 400, 'print checkout without agreeing → refused');
 const pc = await post(`${APP}/api/jobs/${nxt.job}/print-checkout?t=${nxt.t}`, { size: 'in3', shipping: ship, email: 'buyer@gmail.com' });
@@ -165,12 +170,12 @@ ok(job.printOrder.status === 'refunded', 'refunded print order will not be produ
 
 // 12. Sales report
 const s = (await get(APP + '/api/admin/sales', ADMIN)).body;
-ok(s.summary.paidOrders === 4, '4 paid orders (2 packs + 1 file + 1 print)', s.summary.paidOrders);
-ok(s.summary.downloadCents === 9900 && s.summary.downloadsSold === 1, '3D file sale counted separately', s.summary.downloadCents);
-ok(s.summary.grossCents === 499 + 299 + 9900 + 12900 && s.summary.refundedCents === 12900 && s.summary.netCents === 798 + 9900, 'revenue: $235.98 gross, $129 refunded, $106.98 net', s.summary);
+ok(s.summary.paidOrders === 5, '5 paid orders (2 packs + 2 files + 1 print)', s.summary.paidOrders);
+ok(s.summary.downloadCents === 19800 && s.summary.downloadsSold === 2, '3D file sales counted separately', s.summary.downloadCents);
+ok(s.summary.grossCents === 499 + 299 + 19800 + 12900 && s.summary.refundedCents === 12900 && s.summary.netCents === 798 + 19800, 'revenue: $334.98 gross, $129 refunded, $205.98 net', s.summary);
 ok(s.byPack['2 tokens'].count === 1 && s.byPack['1 token'].count === 1 && s.bySize['3 inches'].count === 1 && !s.bySize['3D model file'], 'by pack and by size');
 ok(s.summary.salesTaxCents === 0, 'refunded print: no sales tax left owing', s.summary.salesTaxCents);
-ok(s.summary.problems === 1 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')), 'tampered payment flagged as a problem');
+ok(s.summary.problems === 2 && s.rows.some((r) => /amount mismatch/.test(r.problem || '')) && s.rows.some((r) => /Duplicate 3D file/.test(r.problem || '')), 'tampered payment and duplicate file payment flagged');
 ok(s.summary.checkoutPacks.started === 5 && s.summary.checkoutPacks.paid === 2, 'conversion: 5 pack checkouts, 2 paid', s.summary.checkoutPacks);
 const row = s.rows.find((r) => r.kind === 'print');
 ok(row.email === 'buyer@gmail.com' && row.item === '3 inches' && row.status === 'refunded' && row.receiptUrl, 'print row: customer, size, status, receipt', row);

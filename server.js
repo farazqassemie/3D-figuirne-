@@ -141,7 +141,7 @@ const upload = multer({
       cb(null, `${file.fieldname}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`);
     },
   }),
-  limits: { fileSize: 60 * 1024 * 1024 }, // 60MB/photo is ample for phone shots
+  limits: { fileSize: 20 * 1024 * 1024, files: 8 }, // 20MB/photo: phone photos are 2–12MB
   fileFilter: (req, file, cb) => {
     if (ALLOWED_IMAGE[file.mimetype]) return cb(null, true);
     const e = new Error('Only JPEG, PNG, or WebP photos are allowed.');
@@ -188,7 +188,23 @@ function engineChoiceFrom(body) {
   return out;
 }
 
-app.post('/api/flow3', limitUploads, withNewJob(3), upload.array('photos', 8), (req, res) => {
+// Storage guard: when the data volume is nearly full, refuse NEW uploads so
+// there's always room to save payments and orders (anyone can upload an unpaid
+// draft, so this also stops someone filling the disk on purpose).
+const MIN_FREE_BYTES = (Number(process.env.MIN_FREE_DISK_MB) || 1000) * 1024 * 1024;
+function freeDiskBytes() {
+  try { const st = fs.statfsSync('data'); return st.bavail * st.bsize; } catch { return Infinity; }
+}
+function requireDiskSpace(req, res, next) {
+  const free = freeDiskBytes();
+  if (free < MIN_FREE_BYTES) {
+    console.error(`STORAGE LOW: ${Math.round(free / 1048576)} MB free — new uploads are paused. Increase the Railway volume size.`);
+    return res.status(503).json({ error: 'We’re very busy right now. Please try again in a little while.' });
+  }
+  next();
+}
+
+app.post('/api/flow3', limitUploads, requireDiskSpace, withNewJob(3), upload.array('photos', 8), (req, res) => {
   // Any rejection below must not leave the customer's photos on disk.
   const reject = (status, error) => {
     fs.rmSync(jobDir(req.jobId), { recursive: true, force: true });
@@ -481,6 +497,8 @@ app.get('/api/admin/payments-status', requireAdmin, (req, res) => {
     testPaymentsAllowed: testPaymentsAllowed(),
     adminTokenStrong: ADMIN_TOKEN_STRONG,
     emailEnabled: emailConfigured(),
+    diskFreeMB: Number.isFinite(freeDiskBytes()) ? Math.round(freeDiskBytes() / 1048576) : null,
+    diskLow: freeDiskBytes() < MIN_FREE_BYTES * 2,
   });
 });
 
@@ -532,7 +550,7 @@ app.use((err, req, res, next) => {
     status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'A photo is too large (max 60MB each).'
+        ? 'A photo is too large (max 20MB each). Normal phone photos are 2–12MB.'
         : err.code === 'LIMIT_UNEXPECTED_FILE'
           ? 'Too many photos — send at most 8.'
           : `Upload rejected: ${err.message}`;
