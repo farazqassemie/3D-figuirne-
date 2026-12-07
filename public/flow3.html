@@ -29,6 +29,11 @@
   .tips-list li { font-size: 14px; margin: 6px 0; }
   .reminder { background: #fff8ec; border: 1px solid #f3dcb0; border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; }
   .reminder h2 { font-size: 15px; margin: 0 0 4px; }
+  .tips-box .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 8px 0; cursor: pointer; line-height: 1.4; }
+  .tips-box .tick input { width: 19px; height: 19px; flex: none; margin-top: 1px; accent-color: #0f766e; }
+  .heic { background: #eef3ff; border: 1.5px solid #9db5f2; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 13.5px; line-height: 1.5; }
+  .heic .tick { margin: 0; }
+  #tipsOk:disabled { opacity: .55; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -146,8 +151,9 @@ const SLOTS = isPortrait
 // (front, back, left, right). For Model 2 figurines the slots ARE that order.
 const CANON = [0, 1, 2, 3];
 
-// Photo checklist: shown once as a popup the first time the customer opens a
-// photo slot, and always as a reminder box under the tips.
+// Photo checklist: a popup the first time the customer opens a photo slot.
+// Every step has a tick box; the photo picker opens only once all are ticked.
+// The same list is always shown on the page as a reminder.
 const NEED = isPortrait ? 'the 1 photo' : isModel2Figurine ? 'the 4 photos' : 'the 4 to 6 photos';
 const TIPS = [
   '<b>Eyes open</b> in every photo',
@@ -156,29 +162,45 @@ const TIPS = [
     ? '<b>Face the camera</b> straight on, head level, about 3 ft away at eye level'
     : '<b>Turn on the same spot</b> with the <b>same pose and gesture</b> in every photo',
   isPortrait ? null : '<b>Same distance</b> (about 8 to 10 ft) and same camera height for every shot',
-  '<b>Even light</b>: no shadows on part of your face (face a window)',
+  '<b>Even light</b>: no shadows on any part of your face (face a window)',
   '<b>Plain background</b>; take off glasses, hat and watch',
-  '<b>Don’t</b> look down, away, or tilt your head',
-  '<b>JPEG or PNG only</b> (iPhone HEIC isn’t supported)',
+  '<b>Don’t</b> look down, look away, or tilt your head',
 ].filter(Boolean);
+const HEIC_HELP =
+  '<b>Photos must be JPEG or PNG.</b> iPhone “HEIC” photos won’t work.' +
+  '<br><b>iPhone:</b> Settings → Camera → Formats → choose <b>Most Compatible</b>, then take your photos.' +
+  '<br><b>Android:</b> in the Camera app settings, turn <b>off</b> “HEIF” / “High efficiency pictures”.';
+const heicBox = (inner) => '<div class="heic">' + inner + '</div>';
 const tipsList = '<ul class="tips-list">' + TIPS.map((t) => '<li>' + t + '</li>').join('') + '</ul>';
 document.getElementById('guide').insertAdjacentHTML('afterend',
   '<div class="reminder"><h2>Reminder before you upload</h2>' +
-  '<p class="muted" style="margin:0;font-size:13.5px">Use your phone to take and prepare your photos first, then select ' + NEED + ' we need.</p>' + tipsList + '</div>');
+  '<p class="muted" style="margin:0;font-size:13.5px">Use your phone to take and prepare your photos first, then select ' + NEED + ' we need.</p>' + tipsList +
+  heicBox(HEIC_HELP) + '</div>');
 
 let tipsSeen = false;
 function showTips(then) {
   const back = document.createElement('div');
   back.className = 'tips-back';
+  const tick = (html, i) => '<label class="tick"><input type="checkbox" data-tip="' + i + '"><span>' + html + '</span></label>';
   back.innerHTML = '<div class="tips-box" role="dialog" aria-modal="true" aria-labelledby="tipsTitle">' +
-    '<h2 id="tipsTitle">Before you choose your photos</h2>' +
-    '<p style="margin:0;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need.</p>' +
-    tipsList +
-    '<button class="btn" id="tipsOk">Got it, choose my photos</button></div>';
+    '<h2 id="tipsTitle">Important: how to get the best result</h2>' +
+    '<p style="margin:0 0 6px;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need. Please tick each step to confirm you’ve followed it.</p>' +
+    TIPS.map(tick).join('') +
+    heicBox(tick(HEIC_HELP, TIPS.length)) +
+    '<button class="btn" id="tipsOk" disabled>Tick all the steps above to continue</button></div>';
   document.body.appendChild(back);
-  back.querySelector('#tipsOk').onclick = () => { tipsSeen = true; back.remove(); then(); };
-  back.addEventListener('click', (e) => { if (e.target === back) { tipsSeen = true; back.remove(); } });
+  const boxes = [...back.querySelectorAll('input[type=checkbox]')];
+  const ok = back.querySelector('#tipsOk');
+  const upd = () => {
+    const all = boxes.every((b) => b.checked);
+    ok.disabled = !all;
+    ok.textContent = all ? 'Got it, choose my photos' : 'Tick all the steps above to continue';
+  };
+  boxes.forEach((b) => b.addEventListener('change', upd));
+  ok.onclick = () => { if (ok.disabled) return; tipsSeen = true; back.remove(); then(); };
+  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
 }
+
 const files = new Array(SLOTS.length).fill(null);
 const grid = document.getElementById('grid');
 const submit = document.getElementById('submit');
@@ -237,7 +259,8 @@ SLOTS.forEach((s, i) => {
     e.preventDefault();
     e.stopPropagation();
     slot.classList.remove('drag');
-    setFile(i, e.dataTransfer.files[0]);
+    const f = e.dataTransfer.files[0];
+    if (tipsSeen) setFile(i, f); else showTips(() => setFile(i, f));
   });
   slots.push(slot);
   grid.appendChild(slot);

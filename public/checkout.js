@@ -55,11 +55,11 @@
       (pricing.customPack
         ? '<label class="pk-opt"><input type="radio" name="pk" value="' + pricing.customPack.id + '">' +
           '<span><span class="pk-name">Choose your own quantity</span><span class="pk-note">' + money(pricing.customPack.centsEach) + ' per token, ' + pricing.customPack.min + ' to ' + pricing.customPack.max + '</span>' +
-          '<input type="number" id="pkQty" min="' + pricing.customPack.min + '" max="' + pricing.customPack.max + '" value="' + pricing.customPack.min + '" inputmode="numeric" aria-label="Number of tokens" style="width:70px;margin-top:6px;padding:6px;font-size:16px;border:1.5px solid #c8d2cf;border-radius:8px"></span>' +
+          '<input type="number" id="pkQty" min="' + pricing.customPack.min + '" max="' + pricing.customPack.max + '" value="' + pricing.customPack.min + '" inputmode="numeric" aria-label="Number of tokens" style="width:77px;margin-top:6px;padding:7px;font-size:17.6px;border:1.5px solid #c8d2cf;border-radius:9px"></span>' +
           '<span class="pk-price" id="pkQtyPrice">' + money(pricing.customPack.min * pricing.customPack.centsEach) + '</span></label>'
         : '') +
       '<label style="display:block;margin-top:12px;font-size:14px">Your email <span class="muted">' +
-        (pricing.emailEnabled ? '(required: we email your private link here)' : '(required. Bookmark your model page: it’s your private link)') + '</span>' +
+        (pricing.emailEnabled ? '(required: we’ll email you the private link to your digital 3D model)' : '(required. Bookmark your model page: it’s your private link)') + '</span>' +
         '<input type="email" id="pkEmail" autocomplete="email" required placeholder="you@example.com"></label>' +
       '<label class="pk-agree" style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:12px 0 4px;line-height:1.4"><input type="checkbox" id="pkAgree" style="width:18px;height:18px;flex:none;margin-top:1px;accent-color:#0f766e">' +
         '<span>I agree to the <a href="terms.html" target="_blank">Terms of Service</a> and <a href="privacy.html" target="_blank">Privacy Policy</a>, and I understand <b>all sales are final: tokens are not refundable, used or unused.</b></span></label>' +
