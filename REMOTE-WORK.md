@@ -36,8 +36,8 @@ You do **not** need the `.env` file or any keys. The live site keeps its keys in
 ## Where to see things (keep your admin link in a password manager)
 | What | Where |
 |---|---|
-| Payments, customer emails, CSV export | `https://3d-figuirne-production.up.railway.app/sales.html?token=YOUR_ADMIN_TOKEN` |
-| Models made, 3D files bought, print orders (ship-by date) | `https://3d-figuirne-production.up.railway.app/admin.html?token=YOUR_ADMIN_TOKEN` |
+| Payments, customer emails, CSV export | `https://diyscan.3dheadquarter.com/sales.html?token=YOUR_ADMIN_TOKEN` |
+| Models made, 3D files bought, print orders (ship-by date) | `https://diyscan.3dheadquarter.com/admin.html?token=YOUR_ADMIN_TOKEN` |
 | Money, refunds, shipping invoices | Square Dashboard (Transactions, Invoices) |
 | New print order alerts, customer replies | team@3dhqsd.com inbox |
 | Is the site running? Logs, settings | railway.com → 3D-figuirne- |

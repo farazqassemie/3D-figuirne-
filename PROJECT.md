@@ -2,7 +2,7 @@
 
 > **Purpose of this file.** This is the single, complete description of the project: what it is, every file, every rule, every decision, its full history and how to rebuild it from nothing. It is written so that a person or another AI that has never seen the project can understand it in detail and continue the work.
 >
-> Last updated: 2026-12-07. Last code commit described: `8436ddd`. **New session? Read §0.5 "Where we left off" first.**
+> Last updated: 2026-12-12. Last code commit described: `87e7f32`. **New session? Read §0.5 "Where we left off" first.**
 
 ---
 
@@ -16,19 +16,19 @@
 | Database | None. JSON files on disk in `data/` (jobs, passes, payments) plus uploaded files in `data/uploads/<jobId>/` |
 | AI engines | **Model 1** = Rodin Gen-2.5 via fal.ai. **Model 2** = Hi3D (hitem3d.ai): Figurine v2.1, Figurine v3.0, Portrait |
 | Hosting | Railway, US East, 1 replica, persistent volume at `/app/data`, Docker build, auto-deploys on every push to `main` |
-| Live URL (testing) | https://3d-figuirne-production.up.railway.app |
+| Live URL | https://diyscan.3dheadquarter.com (custom domain, added 2026-12-12). The old address https://3d-figuirne-production.up.railway.app still works and must stay: Square's webhook uses it. |
 | Admin dashboard | `https://<host>/admin.html?token=<ADMIN_TOKEN>` |
 | Code | GitHub `farazqassemie/3D-figuirne-` (branch `main`). Local copy on the owner's Mac: `~/Desktop/right side desktop/3dmodel` |
 | Railway project name | "invigorating-possibility" |
 | Payments | **Square** (hosted checkout + signed webhooks), built 2026-11-21, tested against a fake Square locally. Goes live once the owner adds the Square keys on Railway (sandbox first, then production). Until then the live server refuses checkout instead of giving free test payments. |
 | Sales data | `/sales.html?token=<ADMIN_TOKEN>`: who bought what, which size/pack, price, status, totals, conversion, CSV export |
-| Status | Client testing phase. A custom domain is to be added only after the client approves. |
+| Status | Live on the custom domain https://diyscan.3dheadquarter.com since 2026-12-12. |
 
 ---
 
-## 0.5 Where we left off (handoff, 2026-12-07)
+## 0.5 Where we left off (handoff, 2026-12-12)
 
-**Status:** the site is LIVE with real (production) Square payments at https://3d-figuirne-production.up.railway.app. Emails are sent through Resend from @3dhqsd.com. The main contact email is team@3dhqsd.com. Everything is pushed to `main` (Railway auto-deploys from it).
+**Status:** the site is LIVE with real (production) Square payments at https://diyscan.3dheadquarter.com. Emails are sent through Resend from @3dhqsd.com. The main contact email is team@3dhqsd.com. Everything is pushed to `main` (Railway auto-deploys from it).
 
 **Starting work on any computer:** `git pull` first. Work on one computer at a time and push when done. You don't need a `.env` file; the live keys are in Railway → Variables. Never read or print secrets.
 
@@ -46,6 +46,8 @@
 - **All sales final.** No returns or refunds; only the exceptions the law requires are kept in the Terms. Every checkout has a required "I agree" box, saved on the payment (`agreement`, `TERMS_VERSION`).
 - Customers must enter a valid email at every checkout. It is never pre-filled on Square.
 - **Customer UI (redesigned 2026-12-07, commit `3c19140`):** home page offers "Full figurine" (uses Model 2 v3.0, falling back to v2.1 then Model 1 if locked) and "Portrait bust", one start button, prices read from `/api/pricing`, trust lines. No engine/version names, no "Locked" buttons and no admin link are shown to customers. A shared header ("Figurine Studio" + "My models") is added by `legal.js` on customer pages. Upload page (`flow3.html`) is 4 steps with a step bar: 1 Get ready (owner's guide image + tick-box checklist incl. distance and HEIC help; must tick all), 2 Photos (2×2 boxes on phones under 380px; collapsible "Reminder before you upload"), 3 Permission (the 4 consent boxes, wording unchanged), 4 Create (tokens box). The phone back button moves between steps. Waiting screen: timer, honest progress list, "This can take 10–12 minutes… we'll also email you". Model-ready page: sizes as tap boxes under the viewer, one "Order N-inch figurine · $X" button, then the $99 file, then "Not happy? Make a new one (uses 1 token)". Generation times are shown only with the admin link.
+- **Custom domain (2026-12-12):** the app still runs on Railway; SiteGround only holds DNS for 3dheadquarter.com (Site Tools → Domain → DNS Zone Editor): CNAME `diyscan` → `8ge33958.up.railway.app` and TXT `_railway-verify.diyscan`. Railway variables: `PUBLIC_BASE_URL`=https://diyscan.3dheadquarter.com (Square return links, email links) and `SQUARE_WEBHOOK_URL`=https://3d-figuirne-production.up.railway.app/api/webhooks/square, because the webhook registered in Square still uses the old address (its signature covers the URL). Don't remove the old Railway domain or that variable unless the webhook in Square is changed at the same time.
+- **Upload page update (commit `87e7f32`, replaces the tick-every-step checklist above):** steps are bullet points with one required "Understood" tick; empty photo boxes show faded poses (`public/pose-*.webp`, cropped from the guide images), 2×2 under 480px; "Saving your photos" button is animated; Back after "Create my 3D model" shows "Your model is already being made" instead of the form (sessionStorage `figurineLastSubmit`).
 - **Owner's design preference:** keep this clean style, but always keep the owner's guide images (`public/guide-*.webp`) and the distance guidance (8–10 ft figurine, 3 ft portrait). The Model 2 figurine image has "Model 1" printed in its heading; the page hides that strip with CSS (`.guide-frame.crop-top`).
 - **Failed generations (commit `8436ddd`):** if the customer's photos can't be used (`failReason: 'photos'`, caught before any paid call), there is NO free retry: they start over with new photos, which uses 1 token. If it fails on our side or Hi3D's (`failReason: 'service'`), the customer gets up to 2 free retries per model (`MAX_FREE_RETRIES`, `job.freeRetries`), then is told to email team@. Every service failure emails the owner "⚠️ VERY IMPORTANT: failed generation" (`emailOwnerFailedGeneration` in `lib/notify.js`). Terms updated to match (`TERMS_VERSION` 2026-12-07.2). A retry never pays Hi3D twice for a finished run (it resumes the earlier task); Hi3D refunds its own failed tasks (per their docs; not yet seen on the account).
 - Hi3D cost: 45 credits ($0.90) per Model 2 generation (v3.0 2048quality or Portrait 1536pro, with texture + PBR). Balance on 2026-12-07: 1,505 credits ≈ 33 generations.
@@ -59,7 +61,7 @@
 3. Accountant: CA sales tax rate and seller's permit (CDTFA), then set `SALES_TAX_CA_PERCENT`; ask whether shipping invoices need sales tax too.
 4. Check that 2-step login is on for the Squarespace account that controls the 3dhqsd.com domain (Kamyar's account).
 5. Deactivate the old Square test payment link `square.link/u/mE4TT9qN` (it has team@ pre-filled).
-6. Custom domain: waiting on the owner's choice (recommended `app.3dhqsd.com`). Steps: Railway custom domain → CNAME in Squarespace DNS → `PUBLIC_BASE_URL` → Square webhook URL.
+6. Custom domain: DONE (see above). The QR code in `qr-code/` (local only) still needs to be checked/regenerated for the new address.
 7. Confirm `ADMIN_TOKEN` on Railway is 24+ random characters.
 
 8. Top up Hi3D credits before launch, and after the first real failure check Hi3D Task Records that the failed task's credits were refunded.
