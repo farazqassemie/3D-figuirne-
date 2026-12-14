@@ -223,7 +223,7 @@ app.post('/api/flow3', limitUploads, requireDiskSpace, withNewJob(3), upload.arr
   // Written consent (age, rights to the photos, biometric processing, Terms and
   // Privacy) is required BEFORE anything is processed or sent to a provider.
   if (req.body?.consentVersion !== CONSENT_VERSION || !CONSENT_FIELDS.every((f) => req.body?.[f] === 'yes')) {
-    return reject(400, 'Please tick all the consent boxes before uploading.');
+    return reject(400, 'Please check all the consent boxes before uploading.');
   }
   // A recognized engine the customer explicitly picked but that isn't available
   // must be REJECTED, never silently downgraded to a lower-quality default.

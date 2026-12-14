@@ -111,7 +111,7 @@
       }
       body.agree = back.querySelector('#pkAgree').checked;
       if (!body.agree) {
-        back.querySelector('#pkErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+        back.querySelector('#pkErr').innerHTML = '<div class="error">Please check the box to agree to the Terms and the no-refund policy.</div>';
         back.querySelector('#pkAgree').focus();
         return;
       }

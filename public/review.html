@@ -231,7 +231,7 @@ function showDownload() {
       return;
     }
     if (!document.getElementById('dlAgree').checked) {
-      document.getElementById('dlErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+      document.getElementById('dlErr').innerHTML = '<div class="error">Please check the box to agree to the Terms and the no-refund policy.</div>';
       return;
     }
     const btn = e.currentTarget;
@@ -317,7 +317,7 @@ async function showPrint() {
       return;
     }
     if (!document.getElementById('pAgree').checked) {
-      document.getElementById('printErr').innerHTML = '<div class="error">Please tick the box to agree to the Terms and the no-refund policy.</div>';
+      document.getElementById('printErr').innerHTML = '<div class="error">Please check the box to agree to the Terms and the no-refund policy.</div>';
       return;
     }
     e.currentTarget.disabled = true;

@@ -97,7 +97,7 @@
     <p id="readyIntro" class="muted" style="margin:0 0 4px;font-size:13.5px"></p>
     <div id="readyTicks"></div>
   </div>
-  <button class="btn" id="readyGo" disabled>Tick all the steps above to continue</button>
+  <button class="btn" id="readyGo" disabled>Check “Understood” to continue</button>
 </section>
 
 <section id="stepPhotos" hidden>
@@ -215,7 +215,7 @@ const TIPS = [
   '<b>Hold still</b>: no movement or blur in the picture',
   isPortrait
     ? '<b>Face the camera</b> straight on, head level, about 3 ft away at eye level'
-    : '<b>Turn on the same spot</b> with the <b>same pose and gesture</b> in every photo',
+    : 'Try to remain and <b>rotate on the same spot</b> with the <b>same pose or gesture</b> in every photo. Another option is if someone can take the necessary 4 photos of you by walking around you and taking them at the right angles.',
   isPortrait ? null : '<b>Same distance</b> (about 8 to 10 ft) and same camera height for every shot',
   '<b>Even light</b>: no shadows on any part of your face (face a window)',
   '<b>Plain background</b>; take off glasses, hat and watch',
@@ -309,7 +309,7 @@ function showStep(n, fromHistory) {
   const go = document.getElementById('readyGo');
   const upd = () => {
     go.disabled = !box.checked;
-    go.textContent = box.checked ? 'I have my photos, continue' : 'Tick “Understood” to continue';
+    go.textContent = box.checked ? 'I have my photos, continue' : 'Check “Understood” to continue';
   };
   box.addEventListener('change', upd);
   upd();
@@ -325,14 +325,14 @@ function showTips(then) {
     '<h2 id="tipsTitle">Important: how to get the best result</h2>' +
     '<p style="margin:0 0 6px;font-size:14.5px">Use your phone to take and prepare your photos <b>before</b> selecting ' + NEED + ' we need. Please read each step.</p>' +
     '<div class="ready-ticks" style="padding:0">' + tipsHtml() + '</div>' +
-    '<button class="btn" id="tipsOk" disabled>Tick “Understood” to continue</button></div>';
+    '<button class="btn" id="tipsOk" disabled>Check “Understood” to continue</button></div>';
   document.body.appendChild(back);
   const boxes = [...back.querySelectorAll('input[type=checkbox]')];
   const ok = back.querySelector('#tipsOk');
   const upd = () => {
     const all = boxes.every((b) => b.checked);
     ok.disabled = !all;
-    ok.textContent = all ? 'Got it, choose my photos' : 'Tick “Understood” to continue';
+    ok.textContent = all ? 'Got it, choose my photos' : 'Check “Understood” to continue';
   };
   boxes.forEach((b) => b.addEventListener('change', upd));
   ok.onclick = () => { if (ok.disabled) return; tipsSeen = true; back.remove(); then(); };
