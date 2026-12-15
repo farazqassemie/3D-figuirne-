@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Checks twice a day; backup.sh itself only downloads when the last good
+     backup is 2 days old. If the Mac was asleep, it runs when it wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.3dhq.diy-backup</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>HOME_DIR/DIY-3DHQ-Backup/backup.sh</string></array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>15</integer></dict>
+    <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>15</integer></dict>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>HOME_DIR/DIY-3DHQ-Backup/launchd-errors.log</string>
+</dict>
+</plist>

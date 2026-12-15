@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
 import dns from 'dns';
+import { spawn } from 'child_process';
 import { createJob, getJob, listJobs, jobDir, update } from './lib/store.js';
 import { startFlow3, runPreview } from './lib/pipeline.js';
 import { previewProviderName, availablePreviewEngines, hi3dBalance, isLocked } from './lib/providers/preview.js';
@@ -523,6 +524,35 @@ app.get('/api/admin/payments-status', requireAdmin, (req, res) => {
     diskFreeMB: Number.isFinite(freeDiskBytes()) ? Math.round(freeDiskBytes() / 1048576) : null,
     diskLow: freeDiskBytes() < MIN_FREE_BYTES * 2,
   });
+});
+
+// Owner-only backup: streams everything in data/ (orders, payments, tokens,
+// consent records and the 3D models) as one .tar.gz. Customer photos are left
+// out on purpose: they are biometric data and are auto-deleted after
+// PHOTO_RETENTION_DAYS, so a copy elsewhere must not outlive that. The owner's
+// Mac downloads this every 2 days (scripts/mac-backup/). Admin token in the
+// x-admin-token header only, so it never lands in a URL or a log.
+let backupRunning = false;
+app.get('/api/admin/backup', (req, res) => {
+  if (req.query.token || !isAdmin(req)) return res.status(401).json({ error: 'Admin auth required (x-admin-token header).' });
+  if (backupRunning) return res.status(429).json({ error: 'A backup is already running. Try again in a few minutes.' });
+  backupRunning = true;
+  const day = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', `attachment; filename="diy-3dhq-backup-${day}.tar.gz"`);
+  res.setHeader('Cache-Control', 'no-store');
+  const tar = spawn('tar', ['-czf', '-', '--exclude=photos_*', '--exclude=*.tmp', '-C', path.resolve('data'), '.'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let err = '';
+  tar.stderr.on('data', (d) => { err += d; });
+  tar.stdout.pipe(res);
+  const done = () => { backupRunning = false; };
+  tar.on('close', (code) => {
+    done();
+    // 1 = "a file changed while it was read" (a job was updating): still usable.
+    if (code > 1) { console.error(`backup failed (tar ${code}): ${err.slice(0, 300)}`); res.destroy(); }
+  });
+  tar.on('error', (e) => { done(); console.error(`backup failed: ${e.message}`); res.destroy(); });
+  res.on('close', () => { if (tar.exitCode === null) tar.kill(); });
 });
 
 app.get('/api/jobs', requireAdmin, (req, res) => {
