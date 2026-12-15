@@ -127,6 +127,7 @@ ok(job.status === 'preview_ready', 'mock model ready', job.status);
 // 9b. 3D file download: $99, locked until paid
 ok(job.canDownload === false, 'download is locked before paying', job.canDownload);
 ok((await get(`${APP}/api/jobs/${nxt.job}/download?t=${nxt.t}`)).status === 402, 'download link refuses an unpaid file');
+ok((await get(`${APP}/api/jobs/${nxt.job}/download?t=${nxt.t}&format=obj`)).status === 402, 'OBJ download refuses an unpaid file');
 ok((await get(`${APP}/api/jobs/${nxt.job}/download`)).status === 403, 'download needs the model link');
 ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, {})).status === 400, 'download checkout needs an email');
 ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com', agree: false })).status === 400, 'download checkout without agreeing → refused');
@@ -143,6 +144,15 @@ const dlBytes = (await dl.arrayBuffer()).byteLength;
 job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
 ok(job.downloads === 1 && job.lastDownloadedAt, 'download is recorded', job.downloads);
 ok(dl.status === 200 && dlBytes > 0 && /attachment/.test(dl.headers.get('content-disposition') || ''), 'paid download sends the file', { status: dl.status, bytes: dlBytes });
+// Same model as OBJ: a .zip with model.obj + model.mtl.
+const dlo = await fetch(`${APP}/api/jobs/${nxt.job}/download?t=${nxt.t}&format=obj`);
+const zipBytes = Buffer.from(await dlo.arrayBuffer());
+const zipText = zipBytes.toString('latin1');
+ok(dlo.status === 200 && zipBytes.readUInt32LE(0) === 0x04034b50 && /-obj\.zip/.test(dlo.headers.get('content-disposition') || ''), 'paid download also works as OBJ (.zip)', { status: dlo.status, bytes: zipBytes.length });
+ok(zipText.includes('model.obj') && zipText.includes('model.mtl'), 'OBJ zip holds model.obj and model.mtl');
+job = (await get(`${APP}/api/jobs/${nxt.job}?t=${nxt.t}`)).body;
+ok(job.downloads === 2 && job.downloadFormats?.obj === 1 && job.downloadFormats?.glb === 1, 'OBJ download is recorded too', { downloads: job.downloads, formats: job.downloadFormats });
+ok((await get(`${APP}/api/jobs/${nxt.job}/download?format=obj`)).status === 403, 'OBJ download needs the model link');
 ok((await post(`${APP}/api/jobs/${nxt.job}/download-checkout?t=${nxt.t}`, { email: 'buyer@gmail.com' })).status === 409, 'can’t pay twice for the same file');
 await post(`${SQ}/test/pay/${dc2.body.payUrl.split('/').pop()}`);
 const dupOrder = (await get(SQ + '/test/seen')).body.orders.find((o) => o.id === dc2.body.payUrl.split('/').pop());

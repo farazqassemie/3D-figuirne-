@@ -46,14 +46,15 @@ function previewCell(job) {
   ).join('<br>') + '</td>';
 }
 
-// One-click download of the full-quality .glb. /files accepts the admin token
+// One-click download of the full-quality .glb, or the same model as OBJ (.zip). /files accepts the admin token
 // as ?token=, and `download` makes the browser save it instead of opening it.
 function downloadCell(job) {
   const src = job.files && job.files.preview;
   if (!src) return '<td class="muted">—</td>';
   const name = 'figurine-' + job.id.slice(0, 6) + '.glb';
   const href = src + (src.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
-  return '<td><a href="' + esc(href) + '" download="' + name + '">Download</a></td>';
+  const obj = '/api/jobs/' + encodeURIComponent(job.id) + '/download?format=obj&token=' + encodeURIComponent(TOKEN);
+  return '<td><a href="' + esc(href) + '" download="' + name + '">GLB</a> · <a href="' + esc(obj) + '" title="OBJ + colours in a .zip (made on first click, a few seconds)">OBJ</a></td>';
 }
 
 // Which view each uploaded photo is, in the order the upload page sent them.

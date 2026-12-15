@@ -207,9 +207,22 @@ function downloadBtn(job) {
   if (!job.files || !job.files.preview) return '';
   if (job.canDownload) {
     const free = job.printOrder && job.printOrder.status === 'paid';
-    return '<a class="btn secondary" href="' + esc(withAuth('/api/jobs/' + jobId + '/download')) + '">Download 3D file' + (free ? ' (free with your print)' : '') + '</a>';
+    // Two formats of the same model: GLB (one file) or OBJ (a .zip with the
+    // shape, a colour file and the colour picture; opens in most 3D programs).
+    const url = withAuth('/api/jobs/' + jobId + '/download');
+    return '<div class="dl-pair">' +
+      '<a class="btn secondary" href="' + esc(url) + '">Download GLB' + (free ? ' (free with your print)' : '') + '</a>' +
+      '<a class="btn secondary" href="' + esc(url + (url.includes('?') ? '&' : '?') + 'format=obj') + '" onclick="objWait(this)">Download OBJ (.zip)</a>' +
+      '</div><p class="dl-note">Same model, two formats. GLB is one file. OBJ comes as a .zip with the colours included. Pick the one your 3D program or printer asks for.</p>';
   }
   return '<button class="btn secondary" id="dlBtn" onclick="showDownload()">Download 3D file: $99</button><div id="dlBox"></div>';
+}
+
+// The OBJ is made the first time it is asked for, which can take a few seconds.
+function objWait(a) {
+  const label = a.textContent;
+  a.textContent = 'Preparing OBJ… (a few seconds)';
+  setTimeout(() => { a.textContent = label; }, 15000);
 }
 
 function showDownload() {

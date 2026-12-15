@@ -4,8 +4,18 @@
     {
       "name": "figurine-mvp",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["start"],
+      "runtimeArgs": [
+        "start"
+      ],
       "port": 3000
+    },
+    {
+      "name": "mockup",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "mockups/serve.mjs"
+      ],
+      "port": 3300
     }
   ]
 }

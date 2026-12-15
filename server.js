@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import dns from 'dns';
 import { spawn } from 'child_process';
+import { objZipFor } from './lib/objExport.js';
 import { createJob, getJob, listJobs, jobDir, update } from './lib/store.js';
 import { startFlow3, runPreview } from './lib/pipeline.js';
 import { previewProviderName, availablePreviewEngines, hi3dBalance, isLocked } from './lib/providers/preview.js';
@@ -377,9 +378,32 @@ app.get('/api/jobs/:id/download', limitActions, (req, res) => {
   const m = rel.match(/^\/files\/(uploads\/[a-f0-9]{12}\/[^/]+)$/);
   if (!m || rel.includes('..')) return res.status(404).json({ error: 'File not found' });
   const ext = path.extname(m[1]) || '.glb';
+  const model = path.resolve('data', m[1]);
+  const base = `my-3d-model-${job.id.slice(0, 6)}`;
   // Keep a record of customer downloads (proof the file was delivered).
-  if (!isAdmin(req)) update(job.id, { downloads: (job.downloads || 0) + 1, lastDownloadedAt: new Date().toISOString() });
-  res.download(path.resolve('data', m[1]), `my-3d-model-${job.id.slice(0, 6)}${ext}`, (err) => {
+  const record = (format) => {
+    if (isAdmin(req)) return;
+    const fresh = getJob(job.id) || job;
+    update(job.id, { downloads: (fresh.downloads || 0) + 1, lastDownloadedAt: new Date().toISOString(),
+      downloadFormats: { ...(fresh.downloadFormats || {}), [format]: ((fresh.downloadFormats || {})[format] || 0) + 1 } });
+  };
+  // ?format=obj → the same model as OBJ: a .zip with model.obj, model.mtl and
+  // the colour picture (made once, then kept next to the model).
+  if (String(req.query.format || '').toLowerCase() === 'obj') {
+    if (!fs.existsSync(model)) return res.status(404).json({ error: 'File not found' });
+    objZipFor(model).then((zip) => {
+      record('obj');
+      res.download(zip, `${base}-obj.zip`, (err) => {
+        if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
+      });
+    }).catch((err) => {
+      console.error('OBJ export failed for job', job.id, err.message);
+      if (!res.headersSent) res.status(500).json({ error: 'The OBJ version could not be made. Please download the GLB, or email us and we will send the OBJ.' });
+    });
+    return;
+  }
+  record('glb');
+  res.download(model, `${base}${ext}`, (err) => {
     if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
   });
 });
@@ -541,7 +565,7 @@ app.get('/api/admin/backup', (req, res) => {
   res.setHeader('Content-Type', 'application/gzip');
   res.setHeader('Content-Disposition', `attachment; filename="diy-3dhq-backup-${day}.tar.gz"`);
   res.setHeader('Cache-Control', 'no-store');
-  const tar = spawn('tar', ['-czf', '-', '--exclude=photos_*', '--exclude=*.tmp', '-C', path.resolve('data'), '.'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const tar = spawn('tar', ['-czf', '-', '--exclude=photos_*', '--exclude=*.tmp', '--exclude=model.obj.zip', '-C', path.resolve('data'), '.'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let err = '';
   tar.stderr.on('data', (d) => { err += d; });
   tar.stdout.pipe(res);

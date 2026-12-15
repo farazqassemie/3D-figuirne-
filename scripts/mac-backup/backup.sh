@@ -6,6 +6,7 @@
 # The admin token is read from the macOS Keychain (item "diy3dhq-backup"),
 # never from this file. Installed copy lives in ~/DIY-3DHQ-Backup/.
 set -u
+umask 077   # backup files readable only by this Mac user
 DIR="$HOME/DIY-3DHQ-Backup"
 SITE="${DIY_BACKUP_SITE:-https://diyscan.3dheadquarter.com}"
 OUT="$DIR/latest-backup.tar.gz"
